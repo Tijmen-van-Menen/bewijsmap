@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Bewijsmap-koppeling",
+  "version": "1.0",
+  "description": "Geeft je Portflow-login door aan de Bewijsmap-app op je eigen computer. Verder nergens heen.",
+  "host_permissions": [
+    "https://*.drieam.app/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "achtergrond.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.drieam.app/*"
+      ],
+      "js": [
+        "portflow.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_title": "Bewijsmap-koppeling"
+  }
+}

@@ -1,0 +1,1 @@
+Bron: https://github.com/christianchill/portflow-mcp, commit efcddf1 (25 nov 2026), MIT. Eén tool toegevoegd onderaan server.js (create_collection: POST /portfolios/{pid}/collections met name en section_id, afgeleid uit de webapp van Portflow, dec 2026), verder ongewijzigd; token.js weggelaten (werkt alleen op macOS).

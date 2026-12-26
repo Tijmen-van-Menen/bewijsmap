@@ -1,0 +1,35 @@
+{
+  "name": "bewijsmap",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lokale app om LEF-bewijsstukken te schrijven met Claude en te uploaden naar Portflow",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js",
+    "build": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=eof --outfile=public/editor.js"
+  },
+  "engines": {
+    "node": ">=20.11"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
+    "marked": "^18.4.4",
+    "pdfmake": "^0.2.23",
+    "unpdf": "^3.1.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "esbuild": "^0.28.2"
+  }
+}
