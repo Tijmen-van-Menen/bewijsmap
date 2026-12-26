@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 
-# Vaste versie van Claude Code, zodat een nieuwe build niet ineens anders werkt.
+# Pinned Claude Code version, so a rebuild doesn't suddenly behave differently.
 ARG CLAUDE_CODE_VERSION=2.1.354
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
  && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} && npm cache clean --force

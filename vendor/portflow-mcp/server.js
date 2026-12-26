@@ -610,7 +610,7 @@ server.registerTool(
   })
 );
 
-// Toegevoegd voor Bewijsmap; zie BRON.txt.
+// Added for Bewijsmap; see SOURCE.txt.
 server.registerTool(
   "create_collection",
   {

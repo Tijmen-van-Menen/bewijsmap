@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Bewijsmap connector",
+  "version": "1.1",
+  "description": "Passes your Portflow login to the Bewijsmap app on your own computer. Nowhere else.",
+  "host_permissions": ["https://*.drieam.app/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Bewijsmap connector" },
+  "content_scripts": [{ "matches": ["https://*.drieam.app/*"], "js": ["portflow.js"], "all_frames": true, "run_at": "document_start" }]
+}

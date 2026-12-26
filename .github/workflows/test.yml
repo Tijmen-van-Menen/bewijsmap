@@ -8,36 +8,36 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm test
-      - name: Gebouwde editor is actueel
+      - name: Built editor is up to date
         run: npm run build && git diff --exit-code public/editor.js
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Bouwen en starten
+      - uses: actions/checkout@v5
+      - name: Build and start
         run: |
           sudo chown -R 1000:1000 data
           docker compose up -d --build --wait --wait-timeout 90
-      - name: Controleren
+      - name: Check
         run: |
           set -eux
           curl -fsS localhost:4317/api/state | grep -q '"currentId":null'
           curl -fsS localhost:4317/editor.js -o /dev/null
           curl -fsS localhost:4317/api/claude | grep -q '"loggedIn":false'
           docker compose exec -T app claude --version
-          id=$(curl -fsS -X POST localhost:4317/api/rondes -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"name":"CI"}' >/dev/null; curl -fsS -X POST localhost:4317/api/items -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"title":"Proef","text":"## Hoi"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          id=$(curl -fsS -X POST localhost:4317/api/rondes -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"name":"CI"}' >/dev/null; curl -fsS -X POST localhost:4317/api/items -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"title":"Sample","text":"## Hi"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
           curl -fsS localhost:4317/pdf/$id | head -c 5 | grep -q '%PDF-'
-          # Alleen op localhost open
+          # Only published on localhost
           docker compose port app 4317 | grep -q '^127.0.0.1:'
-          # Gegevens en logins overleven een nieuwe container
-          docker compose exec -T app sh -c 'echo ok > /home/node/proef'
+          # Data and logins survive a new container
+          docker compose exec -T app sh -c 'echo ok > /home/node/probe'
           docker compose down && docker compose up -d --wait
-          curl -fsS localhost:4317/api/state | grep -q 'Proef'
-          docker compose exec -T app grep -q ok /home/node/proef
+          curl -fsS localhost:4317/api/state | grep -q 'Sample'
+          docker compose exec -T app grep -q ok /home/node/probe
       - if: failure()
         run: docker compose logs

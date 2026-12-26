@@ -4,10 +4,10 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:4317:4317" # alleen vanaf deze computer bereikbaar; niet aanpassen, er zit geen wachtwoord op
+      - "127.0.0.1:4317:4317" # only reachable from this computer; don't change this, the app has no password
     volumes:
-      - ./data:/app/data # je bewijsstukken
-      - login:/home/node # je Claude- en Portflow-login
+      - ./data:/app/data # your evidence
+      - login:/home/node # your Claude and Portflow logins
     security_opt:
       - no-new-privileges:true
     cap_drop:

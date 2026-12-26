@@ -1,73 +1,87 @@
 # Bewijsmap
 
-Lokale webapp om LEF-bewijsstukken te schrijven met Claude en per vaardigheid te uploaden naar Portflow.
+A local web app to write evidence for LEF (Leveling Education Framework, Open-ICT at Hogeschool Utrecht) together with Claude, and upload it to Portflow per skill. *Bewijsmap* is Dutch for "evidence folder".
 
-## Starten met Docker
+It runs on your own computer and uses your own Claude subscription. There is no hosted version.
 
-Nodig: [Docker](https://docs.docker.com/get-docker/) en een betaald claude.ai-abonnement.
+> Unofficial student project. Not affiliated with or endorsed by Hogeschool Utrecht, Drieam (Portflow), Instructure (Canvas) or Anthropic. Use it for your own portfolio and check your school's rules on AI and on tools like this.
+
+## Start with Docker
+
+You need [Docker](https://docs.docker.com/get-docker/) and a paid claude.ai subscription.
 
 ```bash
+git clone https://github.com/Tijmen-van-Menen/bewijsmap.git
+cd bewijsmap
 docker compose up -d --build
 ```
 
-Log daarna één keer in met je Claude-account. Je krijgt een link om in je browser te openen en plakt de code terug:
+Then log in to Claude once. You get a link to open in your browser and paste the code back:
 
 ```bash
 docker compose exec app claude auth login
 ```
 
-Open http://localhost:4317. De app is alleen bereikbaar vanaf je eigen computer. Je bewijsstukken staan in de map `data/`, je logins in het Docker-volume `login`. Stoppen doe je met `docker compose down`; met `-v` erachter wis je ook je logins.
+Open http://localhost:4317. A short setup helps you connect Portflow, choose a collection and create your evaluation.
 
-Bijwerken:
+The app is only reachable from your own computer. Your evidence is in the `data/` folder and your logins are in the Docker volume `login`. Stop with `docker compose down`; adding `-v` also deletes your logins.
+
+On Linux the container runs as user 1000. If your own user id differs, make `data/` writable for it: `sudo chown -R 1000 data`.
+
+Update:
 
 ```bash
 git pull && docker compose up -d --build
 ```
 
-## Starten zonder Docker
+## Start without Docker
 
-Nodig: Node 20.11 of nieuwer en [Claude Code](https://code.claude.com), ingelogd met `claude auth login`.
+You need Node 20.11 or newer and [Claude Code](https://code.claude.com), logged in with `claude auth login`.
 
 ```bash
 npm install && npm start
 ```
 
-Gebruik Docker en `npm start` niet tegelijk: ze delen dezelfde poort en dezelfde map `data/`.
+Don't run Docker and `npm start` at the same time: they share a port and the `data/` folder.
 
-De eerste keer helpt een startmenu je met de Portflow-koppeling, de collectie en je evaluatie.
+## How it works
 
-## Evaluaties
+1. **Questions**: Claude asks questions based on the literal LEF criteria, your context and your other evidence. *Ask follow-ups* digs deeper.
+2. **Writing**: Claude writes a first draft from your answers. It is told not to invent facts; what's missing is marked as a gap, such as `[AANVULLEN: …]` or `[TO ADD: …]`.
+3. **Refining**: ask for changes in the chat next to the document. Every proposal is shown as a diff, and you decide whether it goes in.
+4. **Assessing**: Claude checks the evidence against the criteria for your target level. It's an aid; your teacher decides.
+5. **Uploading**: *To Portflow* uploads all evidence for a skill to your evaluation's collection, linked to goals. Later changes become a new version of the same evidence.
 
-Elke evaluatie heeft een eigen map met bewijsstukken, vragen, doelniveaus en Portflow-collectie. Start je een nieuwe, dan gaat de vorige naar *Eerdere evaluaties*. Daar zie je per evaluatie welke stukken je hebt gebruikt en kun je ze doorzoeken. Ze liggen vast, maar je kunt een stuk bij een andere eerdere evaluatie indelen, het overnemen naar de huidige, of een evaluatie weer openen. (In de code en opslag heet een evaluatie `ronde`.)
+The app is in English. Claude writes in Dutch by default; switch to English under Settings. The LEF criteria keep their original Dutch wording, because that is what you are assessed on.
 
-## Zo werkt het
+### Evaluations
 
-1. **Vragenronde**: Claude stelt vragen op basis van de letterlijke LEF-criteria, jouw context en je andere stukken. Met *Doorvragen* krijg je een vervolgronde.
-2. **Schrijven**: Claude maakt een eerste versie van je antwoorden. Wat ontbreekt staat er als `[AANVULLEN: …]` of `[BEWIJS OPHALEN: …]` in.
-3. **Uitwerken**: in het gesprek ernaast vraag je om aanpassingen. Je ziet elk voorstel als verschil en kiest zelf of je het overneemt.
-4. **Beoordelen**: Claude toetst het stuk op de criteria van je doelniveau.
-5. **Uploaden**: *Naar Portflow* zet alle stukken van een vaardigheid in de collectie van je evaluatie, met doelen. Wijzig je later iets, dan wordt het een nieuwe versie van hetzelfde bewijs.
+Every evaluation has its own evidence, questions, target levels and Portflow collection. When you start a new one, the previous one moves to *Past evaluations*, where you can see and search what you used each time. Past evidence is locked, but you can copy it to the current evaluation or reopen an evaluation.
 
-## Kosten
+## Costs
 
-De app roept `claude -p` aan met je abonnementslogin. `ANTHROPIC_*`-variabelen worden weggehaald en vóór elke aanroep wordt gecontroleerd dat het echt een abonnementslogin is; anders gebeurt er niets. Gebruik telt mee voor de limieten van je abonnement. Alleen als je zelf *usage credits* aanzet op claude.ai kan er na je limiet iets in rekening worden gebracht.
+The app calls `claude -p` with your subscription login. It removes `ANTHROPIC_*` variables and checks before every call that the login really is a subscription; otherwise it does nothing. Usage counts towards your subscription limits. You can only be charged beyond that if you turned on *usage credits* on claude.ai yourself.
 
 ## Portflow
 
-De koppeling loopt via [portflow-mcp](https://github.com/christianchill/portflow-mcp) (in `vendor/`, MIT, met één toevoeging om collecties aan te maken). Dat is onofficieel en gebruikt de interne API van Portflow, die kan veranderen. Instellen doe je in de app onder Instellingen.
+The connection uses [portflow-mcp](https://github.com/christianchill/portflow-mcp) (in `vendor/`, MIT, with one addition to create collections). It is unofficial and relies on Portflow's internal API, which can change without notice.
 
-**Koppelen** gaat via een kleine browserextensie (`extensie/`), die je in de app downloadt. Open je Portflow in Canvas, dan geeft de extensie je Portflow-login en portfolio-nummer door aan de app op je eigen computer. Die login werkt 8 uur. De extensie leest alleen pagina's van `drieam.app` en stuurt alleen naar deze app. In elke download zit een eigen sleutel, zodat niemand anders de app aan een ander portfolio kan koppelen.
+**Connecting** works through a small browser extension (`extension/`) that you download from the app. When you open Portflow in Canvas, the extension passes your Portflow login and portfolio id to the app on your own computer. That login lasts 8 hours. The extension only reads pages on `drieam.app` and only sends to this app. Every download contains its own key, so nobody else can connect your app to a different portfolio.
 
-Zonder extensie kan het ook: plak een gekopieerd verzoek (cURL) uit Portflow, of een Canvas-token als je school dat toestaat. Lukt koppelen helemaal niet, dan download je per vaardigheid een zip om zelf in Portflow te slepen.
+Without the extension you can paste a copied request (cURL) from Portflow, or a Canvas access token if your school allows those. If connecting doesn't work at all, download a zip per skill and drag the files into Portflow yourself.
 
-De login staat in `~/.portflow-token` (of `~/.canvas-token`), alleen leesbaar voor jou. In Docker is dat het volume `login`.
+The login is stored in `~/.portflow-token` (or `~/.canvas-token`), readable only by you. In Docker that's inside the `login` volume.
 
-## Gegevens
+## Your data
 
-Alles staat in `data/` als gewone bestanden, buiten git. Maak daar zelf een back-up van. Verwijderde stukken gaan naar `data/prullenbak`. Bij een vraag aan Claude gaan de tekst van je stukken, je antwoorden en je context mee; bijlagen en tokens niet.
+Everything is stored as plain files in `data/`, outside git. Make your own backups. Deleted evidence moves to `data/prullenbak`. When you ask Claude something, the text of your evidence, your answers and your context are sent along; attachments and tokens are not.
 
-## Ontwikkelen
+## Development
 
-De tekst-editor staat in `src/editor.js`; na een wijziging daarin bouw je hem met `npm run build`.
+`npm test` runs the whole chain with a mock Canvas, Portflow and Claude. The text editor lives in `src/editor.js`; after changing it, build it with `npm run build`.
 
-`npm test` draait de hele keten met een nagebootste Canvas, Portflow en Claude.
+Stored keys, folder names and API routes are partly Dutch (`ronde` = evaluation, `vragen` = questions). Renaming them would break existing data.
+
+## License
+
+[MIT](LICENSE). The bundled portflow-mcp has its own [MIT license](vendor/portflow-mcp/LICENSE). The LEF criteria in `lib/lef.json` come from [lef.hu.nl](https://lef.hu.nl) and belong to their authors; they are not covered by this license.

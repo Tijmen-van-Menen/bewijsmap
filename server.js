@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lokale webserver: alleen bereikbaar vanaf deze computer (127.0.0.1).
+// Local web server: only reachable from this computer (127.0.0.1).
 import { createServer } from "node:http";
 import { readFileSync, existsSync, createReadStream } from "node:fs";
 import { join, extname } from "node:path";
@@ -11,17 +11,17 @@ import { toPdf } from "./lib/pdf.js";
 import { extract } from "./lib/extract.js";
 const { UserError } = S;
 const PORT = +process.env.PORT || 4317;
-// In Docker luistert de app binnen de container op alle adressen; compose zet hem alleen op 127.0.0.1 van je computer open.
+// In Docker the app listens on all addresses inside the container; compose only publishes it on your computer's 127.0.0.1.
 const HOST = process.env.HOST || "127.0.0.1", IN_DOCKER = !!process.env.IN_DOCKER;
 const MAX_FILE = 200 * 1024 * 1024;
 
-/* ---------- Claude-taken: lopen door op de server, ook als je de pagina sluit ---------- */
-const busy = new Map(); // "stuk:<id>" of "vragen:<skill>" -> {kind, since}
+/* ---------- Claude jobs: they keep running on the server, even if you close the page ---------- */
+const busy = new Map(); // "stuk:<id>" or "vragen:<skill>" -> {kind, since}
 const errors = new Map();
 function job(key, kind, fn) {
-  if (busy.has(key)) throw new UserError("Claude is hier al mee bezig.", 409);
+  if (busy.has(key)) throw new UserError("Claude is already working on this.", 409);
   busy.set(key, { kind, since: Date.now() }); errors.delete(key);
-  fn().catch((e) => { if (!(e instanceof UserError)) console.error(e); errors.set(key, e instanceof UserError ? e.message : "Er ging iets mis: " + e.message); })
+  fn().catch((e) => { if (!(e instanceof UserError)) console.error(e); errors.set(key, e instanceof UserError ? e.message : "Something went wrong: " + e.message); })
     .finally(() => busy.delete(key));
   return { started: true };
 }
@@ -35,10 +35,10 @@ async function scan(id) {
 async function makeQuestions(skill, followUp) {
   const prev = followUp ? S.getDraft(skill) : null;
   const level = prev?.level || S.levelOf(skill), r = await C.ask(P.questions(skill, prev));
-  const cur = followUp ? S.getDraft(skill) : null; // opnieuw lezen: er kan intussen getypt zijn
+  const cur = followUp ? S.getDraft(skill) : null; // read again: someone may have typed in the meantime
   const round = (cur?.round || 0) + 1;
   const qs = r.vragen.slice(0, 10).map((q, i) => ({ ...q, criteria: q.criteria.slice(0, 2), id: `r${round}q${i + 1}`, round }));
-  if (!qs.length) throw new UserError(followUp ? "Claude heeft geen vervolgvragen meer: je antwoorden zijn compleet genoeg." : "Claude kwam niet met vragen. Probeer het opnieuw.");
+  if (!qs.length) throw new UserError(followUp ? "Claude has no more follow-up questions: your answers are complete enough." : "Claude didn't come up with questions. Try again.");
   S.saveDraft(skill, { level, round, focus: cur?.focus || r.focus, questions: [...(cur?.questions || []), ...qs], answers: cur?.answers || {} });
 }
 async function writeDoc(skill) {
@@ -64,18 +64,18 @@ const pick = (o, ks) => Object.fromEntries(ks.filter((k) => o[k] !== undefined).
 function checkItem(b, it) {
   const f = pick(b, ITEM_FIELDS);
   for (const k of ["skill", "sideSkill"]) if (f[k]) S.mustSkill(f[k]); else if (f[k] === "") f[k] = null;
-  for (const k of ["title", "text", "validatedNote", "versionNote"]) if (f[k] !== undefined && typeof f[k] !== "string") throw new UserError(`Ongeldig veld: ${k}`);
-  if (f.title !== undefined) f.title = f.title.trim().slice(0, 200) || "Naamloos bewijsstuk";
-  if (f.proposal !== undefined) f.proposal = null; // de browser kan een voorstel alleen afhandelen, niet maken
+  for (const k of ["title", "text", "validatedNote", "versionNote"]) if (f[k] !== undefined && typeof f[k] !== "string") throw new UserError(`Invalid field: ${k}`);
+  if (f.title !== undefined) f.title = f.title.trim().slice(0, 200) || "Untitled evidence";
+  if (f.proposal !== undefined) f.proposal = null; // the browser can only resolve a proposal, not create one
   const skill = f.skill !== undefined ? f.skill : it?.skill, side = f.sideSkill !== undefined ? f.sideSkill : it?.sideSkill;
   if (side && side === skill) f.sideSkill = null;
   return f;
 }
-const quiet = () => { if (busy.size) throw new UserError("Claude of een upload is nog bezig. Wacht tot dat klaar is.", 409); };
+const quiet = () => { if (busy.size) throw new UserError("Claude or an upload is still busy. Wait until that's done.", 409); };
 const routes = [
   ["GET", "/api/state", () => state()],
-  ["PATCH", "/api/settings", ({ body }) => { const { portflow, ...rest } = body; if (rest.context !== undefined) rest.context = String(rest.context); if (rest.model && !C.MODELS.includes(rest.model)) throw new UserError("Onbekend model"); return S.patchSettings(rest); }],
-  ["POST", "/api/stop", () => { if (IN_DOCKER) throw new UserError("De app draait in Docker.", 423); quiet(); setTimeout(() => process.kill(process.pid, "SIGTERM"), 100); return {}; }],
+  ["PATCH", "/api/settings", ({ body }) => { const { portflow, ...rest } = body; if (rest.context !== undefined) rest.context = String(rest.context); if (rest.model && !C.MODELS.includes(rest.model)) throw new UserError("Unknown model"); if (rest.language && !["nl", "en"].includes(rest.language)) throw new UserError("Unknown language"); return S.patchSettings(rest); }],
+  ["POST", "/api/stop", () => { if (IN_DOCKER) throw new UserError("The app is running in Docker.", 423); quiet(); setTimeout(() => process.kill(process.pid, "SIGTERM"), 100); return {}; }],
   ["PATCH", "/api/canvas", ({ body }) => { F.setCanvas(String(body.canvasUrl || "")); return {}; }],
   ["GET", "/api/claude", () => C.status(true)],
   ["POST", "/api/rondes", ({ body }) => { quiet(); return S.createRound(body); }],
@@ -93,17 +93,17 @@ const routes = [
     return S.getItem(it.id);
   }],
   ["PATCH", "/api/items/:id", ({ p, body }) => S.patchItem(p.id, checkItem(body, S.openItem(p.id)))],
-  ["DELETE", "/api/items/:id", ({ p }) => { if (busy.has("stuk:" + p.id)) throw new UserError("Claude is hier nog mee bezig.", 409); S.openItem(p.id); S.trashItem(p.id); return {}; }],
-  ["POST", "/api/items/:id/beoordelen", ({ p }) => { if (!S.openItem(p.id).text.trim()) throw new UserError("Er is nog geen tekst om te beoordelen."); return job("stuk:" + p.id, "beoordelen", () => scan(p.id)); }],
-  ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); if (!m) throw new UserError("Typ eerst een bericht."); return job("stuk:" + p.id, "chat", () => chat(p.id, m)); }],
-  ["GET", "/api/items/:id/versies/:n", ({ p }) => { const v = S.getItem(p.id).versions[+p.n]; if (!v) throw new UserError("Versie niet gevonden", 404); return v; }],
-  ["POST", "/api/items/:id/bijlagen", ({ p, raw, url }) => { S.openItem(p.id); if (!raw.length) throw new UserError("Het bestand is leeg."); return S.addFile(p.id, url.searchParams.get("name") || "", raw); }],
+  ["DELETE", "/api/items/:id", ({ p }) => { if (busy.has("stuk:" + p.id)) throw new UserError("Claude is still working on this.", 409); S.openItem(p.id); S.trashItem(p.id); return {}; }],
+  ["POST", "/api/items/:id/beoordelen", ({ p }) => { if (!S.openItem(p.id).text.trim()) throw new UserError("There is no text to assess yet."); return job("stuk:" + p.id, "beoordelen", () => scan(p.id)); }],
+  ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); if (!m) throw new UserError("Type a message first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m)); }],
+  ["GET", "/api/items/:id/versies/:n", ({ p }) => { const v = S.getItem(p.id).versions[+p.n]; if (!v) throw new UserError("Version not found", 404); return v; }],
+  ["POST", "/api/items/:id/bijlagen", ({ p, raw, url }) => { S.openItem(p.id); if (!raw.length) throw new UserError("The file is empty."); return S.addFile(p.id, url.searchParams.get("name") || "", raw); }],
   ["DELETE", "/api/items/:id/bijlagen/:name", ({ p }) => { S.openItem(p.id); return S.removeFile(p.id, p.name); }],
-  ["PATCH", "/api/vragen/:skill", ({ p, body }) => { const d = S.getDraft(p.skill); if (!d) throw new UserError("Geen vragenronde", 404); const ids = d.questions.map((q) => q.id); return S.saveDraft(p.skill, { ...d, answers: { ...d.answers, ...pick(body.answers || {}, ids) } }); }],
-  ["POST", "/api/vragen/:skill/maken", ({ p, body }) => { S.mustSkill(p.skill); if (body.followUp && !S.getDraft(p.skill)) throw new UserError("Er is nog geen eerste ronde."); return job("vragen:" + p.skill, "vragen", () => makeQuestions(p.skill, !!body.followUp)); }],
+  ["PATCH", "/api/vragen/:skill", ({ p, body }) => { const d = S.getDraft(p.skill); if (!d) throw new UserError("No questions", 404); const ids = d.questions.map((q) => q.id); return S.saveDraft(p.skill, { ...d, answers: { ...d.answers, ...pick(body.answers || {}, ids) } }); }],
+  ["POST", "/api/vragen/:skill/maken", ({ p, body }) => { S.mustSkill(p.skill); if (body.followUp && !S.getDraft(p.skill)) throw new UserError("There is no first set of questions yet."); return job("vragen:" + p.skill, "vragen", () => makeQuestions(p.skill, !!body.followUp)); }],
   ["POST", "/api/vragen/:skill/schrijven", ({ p }) => {
-    const d = S.getDraft(p.skill); if (!d) throw new UserError("Er is nog geen vragenronde.");
-    if (d.questions.filter((q) => !d.answers[q.id]?.overgeslagen && d.answers[q.id]?.antwoord?.trim()).length < Math.min(3, d.questions.length)) throw new UserError("Beantwoord eerst minstens 3 vragen.");
+    const d = S.getDraft(p.skill); if (!d) throw new UserError("There are no questions yet.");
+    if (d.questions.filter((q) => !d.answers[q.id]?.overgeslagen && d.answers[q.id]?.antwoord?.trim()).length < Math.min(3, d.questions.length)) throw new UserError("Answer at least 3 questions first.");
     return job("vragen:" + p.skill, "schrijven", () => writeDoc(p.skill)); }],
   ["GET", "/api/portflow", () => F.status()],
   ["POST", "/api/portflow", ({ body }) => F.connect({ canvasUrl: String(body.canvasUrl || ""), ltiPath: String(body.ltiPath || ""), token: String(body.token || "") })],
@@ -114,7 +114,7 @@ const routes = [
   ["POST", "/api/portflow/collecties", ({ body }) => F.createCollection(body.name, body.sectionId)],
   ["PUT", "/api/portflow/keuze/:skill", ({ p, body }) => { F.rememberTargets(p.skill, String(body.collectionId || ""), String(body.collectionName || ""), (body.goalIds || []).map(String)); return {}; }],
   ["POST", "/api/items/:id/upload", async ({ p, body }) => {
-    const key = "upload:" + p.id; if (busy.has(key) || busy.has("stuk:" + p.id)) throw new UserError("Er loopt al een actie voor dit stuk.", 409);
+    const key = "upload:" + p.id; if (busy.has(key) || busy.has("stuk:" + p.id)) throw new UserError("Something is already running for this item.", 409);
     busy.set(key, { kind: "upload" }); try { return await F.uploadItem(p.id, { collectionId: body.collectionId, goalIds: body.goalIds, allowOpen: !!body.allowOpen }); } finally { busy.delete(key); } }],
 ];
 function match(method, path) {
@@ -126,7 +126,7 @@ function match(method, path) {
 }
 async function readBody(req) {
   const parts = []; let n = 0;
-  for await (const c of req) { n += c.length; if (n > MAX_FILE) throw new UserError("Dit bestand is te groot (max. 200 MB).", 413); parts.push(c); }
+  for await (const c of req) { n += c.length; if (n > MAX_FILE) throw new UserError("This file is too large (max. 200 MB).", 413); parts.push(c); }
   return Buffer.concat(parts);
 }
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf" };
@@ -136,19 +136,19 @@ const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.
 const server = createServer(async (req, res) => {
   const send = (code, v) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(v)); };
   try {
-    // Alleen deze pagina mag de server gebruiken; andere websites in je browser niet.
+    // Only this page may use the server; other websites in your browser may not.
     const host = req.headers.host || "", port = server.address().port;
-    if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return send(403, { error: "Niet toegestaan" });
-    if (req.method !== "GET" && (req.headers["x-bewijsmap"] !== "1" || (req.headers.origin && req.headers.origin !== `http://${host}` && !(req.url === "/api/portflow/sessie" && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Niet toegestaan" });
+    if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return send(403, { error: "Not allowed" });
+    if (req.method !== "GET" && (req.headers["x-bewijsmap"] !== "1" || (req.headers.origin && req.headers.origin !== `http://${host}` && !(req.url === "/api/portflow/sessie" && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Not allowed" });
     const url = new URL(req.url, `http://${host}`), path = url.pathname;
     res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer");
     if (req.method === "GET" && STATIC[path]) { res.writeHead(200, { "Content-Type": TYPES[extname(STATIC[path])], "Cache-Control": "no-cache" }); return res.end(readFileSync(join(S.ROOT, STATIC[path]))); }
     let m;
     if (req.method === "GET" && (m = path.match(/^\/pdf\/([^/]+)$/))) { const it = S.getItem(m[1]); const b = await toPdf(it, F.subtitle(it)); res.writeHead(200, { "Content-Type": "application/pdf", "Cache-Control": "no-store" }); return res.end(b); }
     const zip = (name, b) => { res.writeHead(200, { "Content-Type": "application/zip", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }); res.end(b); };
-    if (req.method === "GET" && path === "/bewijsmap-extensie.zip") {
-      if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return send(403, { error: "Niet toegestaan" });
-      return zip("bewijsmap-extensie.zip", await F.extensionZip(`http://${host}`));
+    if (req.method === "GET" && path === "/bewijsmap-extension.zip") {
+      if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return send(403, { error: "Not allowed" });
+      return zip("bewijsmap-extension.zip", await F.extensionZip(`http://${host}`));
     }
     if (req.method === "GET" && (m = path.match(/^\/zip\/([a-z]{2})$/))) { const s = S.mustSkill(m[1]), r = S.currentId(); return zip(`${s.name}.zip`, await F.skillZip(S.listItems().filter((i) => i.round === r && (i.skill === s.id || i.sideSkill === s.id)))); }
     if (req.method === "GET" && (m = path.match(/^\/bijlage\/([^/]+)\/([^/]+)$/))) {
@@ -156,29 +156,29 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": inline ? t : "application/octet-stream", "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}` });
       return createReadStream(file).pipe(res);
     }
-    const r = match(req.method, path); if (!r) return send(404, { error: "Niet gevonden" });
+    const r = match(req.method, path); if (!r) return send(404, { error: "Not found" });
     const raw = req.method === "GET" ? null : await readBody(req);
     const isJson = (req.headers["content-type"] || "").startsWith("application/json");
-    let body = {}; if (isJson && raw?.length) try { body = JSON.parse(raw); } catch { throw new UserError("Ongeldige aanvraag"); }
+    let body = {}; if (isJson && raw?.length) try { body = JSON.parse(raw); } catch { throw new UserError("Invalid request"); }
     send(200, await r.fn({ p: r.p, body: body || {}, raw, url }));
   } catch (e) {
     if (!(e instanceof UserError)) console.error(e);
-    if (!res.headersSent) send(e.status || 500, { error: e instanceof UserError ? e.message : "Er ging iets mis: " + e.message }); else res.end();
+    if (!res.headersSent) send(e.status || 500, { error: e instanceof UserError ? e.message : "Something went wrong: " + e.message }); else res.end();
   }
 });
-// Draait er nog een eerdere start van deze app, dan neemt de nieuwe het over.
+// If an earlier start of this app is still running, the new one takes over.
 let tried = false;
 server.on("error", async (e) => {
   if (e.code !== "EADDRINUSE") { console.error(e); process.exit(1); }
   if (!tried) {
     tried = true;
     const r = await fetch(`http://127.0.0.1:${PORT}/api/stop`, { method: "POST", headers: { "X-Bewijsmap": "1" }, signal: AbortSignal.timeout(3000) }).catch(() => null);
-    if (r?.ok) { console.log("De vorige start van de app is gestopt."); return setTimeout(() => server.listen(PORT, HOST), 700); }
-    if (r?.status === 423) { console.error("De app draait al in Docker. Stop die eerst met: docker compose down"); process.exit(1); }
-    if (r?.status === 409) { console.error("De app draait al en Claude is nog bezig. Wacht even en probeer het opnieuw."); process.exit(1); }
+    if (r?.ok) { console.log("Stopped the previous run of the app."); return setTimeout(() => server.listen(PORT, HOST), 700); }
+    if (r?.status === 423) { console.error("The app is already running in Docker. Stop it first with: docker compose down"); process.exit(1); }
+    if (r?.status === 409) { console.error("The app is already running and Claude is still busy. Wait a moment and try again."); process.exit(1); }
   }
-  console.error(`Poort ${PORT} is al in gebruik, waarschijnlijk door een oudere start van deze app in een ander terminalvenster.\nStop die daar met Ctrl+C, of voer uit: kill $(lsof -ti tcp:${PORT} -s tcp:listen)`); process.exit(1);
+  console.error(`Port ${PORT} is already in use, probably by an older run of this app in another terminal window.\nStop it there with Ctrl+C, or run: kill $(lsof -ti tcp:${PORT} -s tcp:listen)`); process.exit(1);
 });
-server.on("listening", () => { S.migrate(); console.log(`Bewijsmap draait op http://localhost:${server.address().port}`); });
+server.on("listening", () => { S.migrate(); console.log(`Bewijsmap is running at http://localhost:${server.address().port}`); });
 server.listen(PORT, HOST);
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, async () => { await F.disconnect().catch(() => {}); process.exit(0); });
