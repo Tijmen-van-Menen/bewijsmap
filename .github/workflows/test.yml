@@ -39,5 +39,21 @@ jobs:
           docker compose down && docker compose up -d --wait
           curl -fsS localhost:4317/api/state | grep -q 'Sample'
           docker compose exec -T app grep -q ok /home/node/probe
+          docker compose down
+      - name: Hosted with Caddy
+        env:
+          PUBLIC_URL: https://localhost
+          APP_PASSWORD: only-for-this-test
+          COMPOSE_FILE: compose.yaml:compose.internet.yaml
+        run: |
+          set -eux
+          docker compose up -d --wait --wait-timeout 60
+          sleep 3
+          test "$(curl -ks -o /dev/null -w '%{http_code}' https://localhost/api/state)" = 401
+          test "$(curl -ks -o /dev/null -w '%{http_code}' https://localhost/)" = 200
+          curl -kfsS -c jar -X POST https://localhost/api/login -H 'X-Bewijsmap: 1' -H 'Origin: https://localhost' -H 'Content-Type: application/json' -d '{"password":"only-for-this-test"}'
+          curl -kfsS -b jar https://localhost/api/state | grep -q '"hosted":true'
+          docker compose logs
+          docker compose down
       - if: failure()
         run: docker compose logs

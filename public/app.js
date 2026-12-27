@@ -16,10 +16,19 @@ const e = encodeURIComponent;
 async function api(method, path, body, raw) {
   const r = await fetch("/api" + path, { method, headers: { ...(method === "GET" ? {} : { "X-Bewijsmap": "1" }), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) })
     .catch(() => { throw new Error("The app isn't responding. Is it still running?"); });
-  const v = await r.json().catch(() => ({})); if (!r.ok) throw new Error(v.error || "Something went wrong"); return v;
+  const v = await r.json().catch(() => ({})); if (r.status === 401 && v.login) { showLogin(); throw Object.assign(new Error("Log in first."), { login: true }); }
+  if (!r.ok) throw Object.assign(new Error(v.error || "Something went wrong"), { conflict: v.conflict }); return v;
 }
 let tt; const toast = (m) => { $("#toast").textContent = m; clearTimeout(tt); tt = setTimeout(() => ($("#toast").textContent = ""), 4500); };
-const load = async () => { D = await api("GET", "/state"); if (!D.rounds) throw new Error("An old version of the app is still running, probably in another terminal window. Stop it there with Ctrl+C, then start the app again."); };
+// Load the latest state. If someone types while it is on its way (slow connection), try again instead of overwriting their text.
+async function load() {
+  for (let i = 0; i < 4; i++) {
+    await flush().catch((x) => { if (x.login) throw x; }); await Promise.all(saving); const n = edits, next = await api("GET", "/state");
+    if (!D || (n === edits && !pending.size && !saving.size)) { D = next; checkState(); return true; }
+  }
+  return false;
+}
+const checkState = () => { if (!D.rounds) throw new Error("An old version of the app is still running, probably in another terminal window. Stop it there with Ctrl+C, then start the app again."); };
 const skill = (id) => D.lef.skills.find((s) => s.id === id);
 const round = (id = D.currentId) => D.rounds.find((r) => r.id === id);
 const level = (id, r = round()) => +r.targets[id] || 1;
@@ -42,17 +51,36 @@ function md(text, id) {
 }
 
 /* ---------- saving while you type ---------- */
-const pending = new Map();
-function later(key, fn, ms = 700) { clearTimeout(pending.get(key)?.t); saved("Saving…"); pending.set(key, { fn, t: setTimeout(() => flush(key).catch(() => {}), ms) }); }
+const pending = new Map(), saving = new Set(); let edits = 0;
+function later(key, fn, ms = 700) { edits++; clearTimeout(pending.get(key)?.t); saved("Saving…"); pending.set(key, { fn, t: setTimeout(() => flush(key).catch(() => {}), ms) }); }
 const saved = (t) => $$("[data-saved]").forEach((x) => (x.textContent = t));
 async function flush(key) {
   for (const k of key ? [key] : [...pending.keys()]) {
     const p = pending.get(k); if (!p) continue; clearTimeout(p.t); pending.delete(k);
-    try { await p.fn(); if (!pending.size) saved("Saved"); } catch (err) { if (!pending.has(k)) pending.set(k, { fn: p.fn }); saved("Not saved"); toast("Saving failed: " + err.message); throw err; }
+    const run = p.fn(), mark = run.catch(() => {}); saving.add(mark); mark.then(() => saving.delete(mark));
+    try { await run; if (!pending.size) saved("Saved"); } catch (err) { if (!pending.has(k)) pending.set(k, { fn: p.fn }); saved("Not saved"); toast("Saving failed: " + err.message); throw err; }
   }
 }
 addEventListener("beforeunload", (ev) => { if (pending.size) { flush().catch(() => {}); ev.preventDefault(); } });
 
+
+// Texts are saved one after the other, each based on the revision the server last confirmed.
+let textQueue = Promise.resolve();
+function saveText(id, body) {
+  const run = textQueue.then(async () => {
+    const it = item(id); if (!it) return;
+    try { const r = await api("PATCH", "/items/" + id, { ...body, rev: it.rev || 0 }); const now = item(id); if (now) now.rev = r.rev || 0; }
+    catch (x) { if (!x.conflict) throw x; pending.delete(id + "text"); toast(x.message); setTimeout(() => guard(refresh()), 0); }
+  });
+  textQueue = run.catch(() => {}); return run;
+}
+
+/* ---------- login (hosted mode) ---------- */
+function showLogin() {
+  if ($("[data-form=login]")) return; stopWait(); clearTimeout(timer); if ($("#dlg").open) $("#dlg").close();
+  $("#app").innerHTML = `<div class="setup"><div><form class="stack" data-form="login"><div class="stack tight"><h1>Bewijsmap</h1><p class="muted">Log in to open your evidence.</p></div><div class="note bad" id="loginerr" role="alert" hidden></div><input type="text" name="username" value="bewijsmap" autocomplete="username" hidden><label class="field"><b>Password</b><input class="wide" type="password" name="password" autocomplete="current-password" required autofocus></label><div><button class="btn primary">Log in</button></div></form></div></div>`;
+  $("[name=password]").focus();
+}
 
 /* ---------- theme ---------- */
 const dark = matchMedia("(prefers-color-scheme: dark)");
@@ -218,7 +246,7 @@ function mountEditor(focused) {
   if (!ed) {
     const host = document.createElement("div"), me = (ed = { id, host, text: it.text });
     me.editor = createEditor({ element: host, markdown: it.text, editable, lang: D.settings.language, imageUrl: (s) => attUrl(id, s), onState: paintTools,
-      onChange: (v) => { const x = item(id); if (!x || v === me.text) return; me.text = x.text = v; later(id + "text", () => api("PATCH", "/items/" + id, { text: v })); } });
+      onChange: (v) => { const x = item(id); if (!x || v === me.text) return; me.text = x.text = v; later(id + "text", () => saveText(id, { text: v })); } });
   }
   slot.append(ed.host); if (ed.editor.isEditable !== editable) ed.editor.setEditable(editable, false); paintTools(ed.editor);
   if (focused && editable) ed.editor.commands.focus(null, { scrollIntoView: false });
@@ -274,7 +302,7 @@ function vSettings() {
   <p class="muted small">Everything counts towards your subscription limits. You can only be charged after that limit if you turned on usage credits on claude.ai.</p>
   <label class="row">Model <select data-ch="model">${[["sonnet", "Sonnet: fast and easy on your limit"], ["opus", "Opus: stronger, uses your limit faster"], ["haiku", "Haiku: fastest"]].map(([v, l]) => `<option value="${v}" ${s.model === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
   <label class="row">Claude writes in <select data-ch="language"><option value="nl" ${s.language !== "en" ? "selected" : ""}>Dutch</option><option value="en" ${s.language === "en" ? "selected" : ""}>English</option></select></label><p class="muted small">For questions, evidence and assessments. The LEF criteria always stay in their original Dutch wording.</p></section>
-  <section class="stack"><h2>Appearance</h2><div class="choices">${[["systeem", "Match system"], ["licht", "Light"], ["donker", "Dark"]].map(([v, l]) => `<label><input type="radio" name="thema" data-ch="thema" value="${v}" ${t === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></section></div>`;
+  <section class="stack"><h2>Appearance</h2><div class="choices">${[["systeem", "Match system"], ["licht", "Light"], ["donker", "Dark"]].map(([v, l]) => `<label><input type="radio" name="thema" data-ch="thema" value="${v}" ${t === v ? "checked" : ""}><span>${l}</span></label>`).join("")}</div></section>${D.hosted ? `<section class="stack"><h2>This device</h2><div><button class="btn" data-act="logout">Log out</button></div></section>` : ""}</div>`;
 }
 
 /* ---------- uploading ---------- */
@@ -329,7 +357,7 @@ let timer; // while Claude is working, check every 2 seconds whether something f
 function watch() {
   clearTimeout(timer); if (!Object.keys(D.busy).length) return;
   timer = setTimeout(async () => {
-    try { const before = D.busy; await flush(); await load(); const done = Object.keys(before).filter((k) => !D.busy[k]);
+    try { const before = D.busy; if (!(await load())) return watch(); const done = Object.keys(before).filter((k) => !D.busy[k]);
       if (done.length) { view.chatNew = true; const w = done.find((k) => before[k].kind === "schrijven"), sk = w?.split(":")[1]; if (w && !D.errors[w] && route()[0] === "vragen" && route()[1] === sk) { location.hash = "#/stuk/" + D.drafts[sk].lastItem; toast("Your first draft is ready. Read it carefully."); } render(); } } catch {}
     watch();
   }, 2000);
@@ -343,11 +371,18 @@ async function go() {
   await Promise.all([r === "instellingen" && api("GET", "/claude").then((x) => (claude = x)).catch(() => (claude = { ok: false })), api("GET", "/portflow").then(async (x) => { if (x.connected) await fetchDest(); pf = x; }).catch((x) => (pf = { connected: false, reason: x.message }))]);
   if (location.hash === here) { const f = $("[data-form=round],[data-form=editround]"), v = f && { name: f.elements.name.value, date: f.elements.date.value, t: r === "ronde" ? readForm(f).targets : null }; await flush().catch(() => {}); render(); const g = $("[data-form=round],[data-form=editround]"); if (g && v) { g.elements.name.value = v.name; g.elements.date.value = v.date; if (v.t) for (const [k, l] of Object.entries(v.t)) g.elements["lv-" + k].value = l; } }
 }
+// Coming back to this device: pick up what changed elsewhere, but never while something is being typed or a form is open.
+let checked = Date.now();
+async function catchUp() {
+  if (document.visibilityState !== "visible" || Date.now() - checked < 3000 || !D?.currentId || $("#dlg").open || pending.size || $("[data-form=login]") || ["instellingen", "ronde"].includes(route()[0])) return;
+  checked = Date.now(); const before = JSON.stringify(D); if (await load() && JSON.stringify(D) !== before) { render(); watch(); }
+}
+for (const n of ["visibilitychange", "focus"]) addEventListener(n, () => catchUp().catch(() => {}), true);
 addEventListener("hashchange", () => go().catch((x) => toast(x.message)));
 
 /* ---------- actions ---------- */
 const cur = () => route()[1];
-async function patchItem(b) { const id = cur(); Object.assign(item(id), b); await api("PATCH", "/items/" + id, b); }
+async function patchItem(b) { const id = cur(); Object.assign(item(id), b); if (b.text !== undefined) await saveText(id, b); else await api("PATCH", "/items/" + id, b); }
 async function setSettings(b) { Object.assign(D.settings, b); await api("PATCH", "/settings", b); }
 async function upload(files, to) { for (const f of files) { if (to === "new") { const it = await api("POST", "/items/bestand?name=" + e(f.name), null, f); if (files.length === 1) { location.hash = "#/stuk/" + it.id; return; } } else await api("POST", `/items/${to}/bijlagen?name=` + e(f.name), null, f); } await refresh(); }
 const acts = {
@@ -383,9 +418,10 @@ const acts = {
   embed: async (t) => { await flush(); const it = item(cur()); await patchItem({ text: it.text.trimEnd() + `\n\n![Describe what this shows](bijlage:${e(t.dataset.name).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})\n` }); view.tab = "edit"; await refresh(); toast("Image added at the end of your text. Drag it to the right place."); },
   usepdf: async () => { await flush(); await patchItem({ makePdf: true }); view.tab = "files"; await refresh(); toast("The new text will be sent as a PDF. Remove the old file if you no longer need it."); },
   restore: async (t) => { await flush(); const v = await api("GET", `/items/${cur()}/versies/${t.dataset.n}`); await patchItem({ text: v.text, versionNote: "Before restoring" }); await refresh(); toast("Restored"); },
-  forget: async () => { if (!confirm("Delete the saved login from this computer? Nothing changes in Portflow.")) return; await api("DELETE", "/portflow"); await go(); },
+  logout: async () => { await flush(); await api("POST", "/logout"); location.reload(); },
+  forget: async () => { if (!confirm("Delete the saved login? Nothing changes in Portflow.")) return; await api("DELETE", "/portflow"); await go(); },
 };
-const guard = (p) => Promise.resolve(p).catch((x) => { toast(x.message); });
+const guard = (p) => Promise.resolve(p).catch((x) => { if (!x.login) toast(x.message); });
 document.addEventListener("click", (ev) => { if ($("#side")?.classList.contains("open") && (!ev.target.closest("#side") || ev.target.closest("a")) && !ev.target.closest(".menu")) $("#side").classList.remove("open"); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("#side")?.classList.remove("open"); if (ev.key === "Enter" && ev.target.id === "collname") { ev.preventDefault(); $("[data-act=collmake]").click(); } if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && ev.target.name === "message") { ev.preventDefault(); if (!$(".send").disabled) ev.target.form.requestSubmit(); } });
 document.addEventListener("click", (ev) => { const t = ev.target.closest("[data-act]"); if (t && !t.disabled) guard((async () => acts[t.dataset.act](t))()); });
@@ -418,6 +454,12 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("submit", (ev) => {
   const f = ev.target, k = f.dataset.form; if (!k) return; ev.preventDefault();
   guard((async () => {
+    if (k === "login") {
+      const b = $(".primary", f); b.disabled = true;
+      try { await api("POST", "/login", { password: f.password.value }); f.remove(); if (D) { await flush().catch(() => {}); } await go(); }
+      catch (x) { b.disabled = false; if ($("#loginerr")) { $("#loginerr").textContent = x.message; $("#loginerr").hidden = false; f.password.select(); } }
+      return;
+    }
     if (k === "upload") return doUpload(f);
     if (k === "setup") return submitSetup(f);
     if (k === "round") { await flush(); await api("POST", "/rondes", readForm(f)); location.hash = "#/"; toast("Your new evaluation is ready"); return; }
@@ -433,4 +475,4 @@ for (const n of ["dragover", "dragleave", "drop"]) document.addEventListener(n, 
   const z = ev.target.closest?.("[data-drop=new],[data-drop=files]"); if (n !== "dragleave" && ev.dataTransfer?.types.includes("Files")) ev.preventDefault(); if (!z) return;
   z.classList.toggle("over", n === "dragover"); if (n === "drop" && ev.dataTransfer.files.length) { const fs = [...ev.dataTransfer.files]; guard((async () => { await flush(); await upload(fs, z.dataset.drop === "new" ? "new" : cur()); })()); }
 });
-go().catch((x) => { $("#app").innerHTML = `<div class="setup"><div class="note bad">${esc(x.message)}</div></div>`; });
+go().catch((x) => { if (x.login) return; $("#app").innerHTML = `<div class="setup"><div class="note bad">${esc(x.message)}</div></div>`; });

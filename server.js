@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Local web server: only reachable from this computer (127.0.0.1).
+// Web server. Local mode: only reachable from this computer. Hosted mode: behind HTTPS and a password (see lib/auth.js).
 import { createServer } from "node:http";
 import { readFileSync, existsSync, createReadStream } from "node:fs";
 import { join, extname } from "node:path";
@@ -7,6 +7,7 @@ import * as S from "./lib/store.js";
 import * as P from "./lib/prompts.js";
 import * as C from "./lib/claude.js";
 import * as F from "./lib/portflow.js";
+import * as A from "./lib/auth.js";
 import { toPdf } from "./lib/pdf.js";
 import { extract } from "./lib/extract.js";
 const { UserError } = S;
@@ -55,7 +56,7 @@ async function chat(id, message) {
 
 /* ---------- routes ---------- */
 const state = () => ({
-  settings: S.getSettings(), ...S.getRounds(), lef: S.LEF, drafts: S.listDrafts(), busy: Object.fromEntries(busy), errors: Object.fromEntries(errors),
+  hosted: A.hosted, settings: S.getSettings(), ...S.getRounds(), lef: S.LEF, drafts: S.listDrafts(), busy: Object.fromEntries(busy), errors: Object.fromEntries(errors),
   items: S.listItems().map((it) => ({ ...it, versions: it.versions.map(({ text, ...v }) => ({ ...v, chars: text.length })), scannedText: undefined,
     scanStale: !!it.scannedAt && it.scannedText !== undefined && it.scannedText !== it.text, openSpots: F.openSpots(it).length, uploadStale: !!it.portflow && it.portflow.hash !== F.fingerprint(it) })),
 });
@@ -92,7 +93,7 @@ const routes = [
     if (!ex.isText) S.addFile(it.id, name, raw);
     return S.getItem(it.id);
   }],
-  ["PATCH", "/api/items/:id", ({ p, body }) => S.patchItem(p.id, checkItem(body, S.openItem(p.id)))],
+  ["PATCH", "/api/items/:id", ({ p, body }) => { const it = S.openItem(p.id), f = checkItem(body, it); if (f.text !== undefined && body.rev !== undefined) S.checkRev(it, f.text, body.rev); return S.patchItem(p.id, f); }],
   ["DELETE", "/api/items/:id", ({ p }) => { if (busy.has("stuk:" + p.id)) throw new UserError("Claude is still working on this.", 409); S.openItem(p.id); S.trashItem(p.id); return {}; }],
   ["POST", "/api/items/:id/beoordelen", ({ p }) => { if (!S.openItem(p.id).text.trim()) throw new UserError("There is no text to assess yet."); return job("stuk:" + p.id, "beoordelen", () => scan(p.id)); }],
   ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); if (!m) throw new UserError("Type a message first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m)); }],
@@ -124,9 +125,9 @@ function match(method, path) {
     const p = {}; if (a.every((s, i) => (s[0] === ":" ? ((p[s.slice(1)] = decodeURIComponent(b[i])), b[i] !== "") : s === b[i]))) return { fn, p };
   }
 }
-async function readBody(req) {
+async function readBody(req, max = MAX_FILE) {
   const parts = []; let n = 0;
-  for await (const c of req) { n += c.length; if (n > MAX_FILE) throw new UserError("This file is too large (max. 200 MB).", 413); parts.push(c); }
+  for await (const c of req) { n += c.length; if (n > max) throw new UserError("This file is too large (max. 200 MB).", 413); parts.push(c); }
   return Buffer.concat(parts);
 }
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf" };
@@ -137,18 +138,26 @@ const server = createServer(async (req, res) => {
   const send = (code, v) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(v)); };
   try {
     // Only this page may use the server; other websites in your browser may not.
-    const host = req.headers.host || "", port = server.address().port;
-    if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return send(403, { error: "Not allowed" });
-    if (req.method !== "GET" && (req.headers["x-bewijsmap"] !== "1" || (req.headers.origin && req.headers.origin !== `http://${host}` && !(req.url === "/api/portflow/sessie" && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Not allowed" });
-    const url = new URL(req.url, `http://${host}`), path = url.pathname;
+    const origin = A.originOf(req, server.address().port);
+    if (!origin) return send(403, { error: A.hosted ? "This address isn't configured. Check PUBLIC_URL." : "Not allowed" });
+    const fromExtension = req.method === "POST" && req.url === "/api/portflow/sessie"; // carries its own secret key instead of a login
+    if (req.method !== "GET" && (req.headers["x-bewijsmap"] !== "1" || (req.headers.origin && req.headers.origin !== origin && !(fromExtension && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Not allowed" });
+    const url = new URL(req.url, origin), path = url.pathname;
     res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer");
     if (req.method === "GET" && STATIC[path]) { res.writeHead(200, { "Content-Type": TYPES[extname(STATIC[path])], "Cache-Control": "no-cache" }); return res.end(readFileSync(join(S.ROOT, STATIC[path]))); }
+    if (origin.startsWith("https:")) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    if (A.hosted && req.method === "POST" && path === "/api/login") {
+      let b = {}; try { b = JSON.parse(await readBody(req, 10_000)); } catch (e) { if (e instanceof UserError) throw e; }
+      res.setHeader("Set-Cookie", A.login(req, origin, b?.password ?? "")); return send(200, {});
+    }
+    if (!fromExtension && !A.loggedIn(req, origin)) return send(401, { error: "Log in first.", login: true });
+    if (A.hosted && req.method === "POST" && path === "/api/logout") { res.setHeader("Set-Cookie", A.logout(req, origin)); return send(200, {}); }
     let m;
     if (req.method === "GET" && (m = path.match(/^\/pdf\/([^/]+)$/))) { const it = S.getItem(m[1]); const b = await toPdf(it, F.subtitle(it)); res.writeHead(200, { "Content-Type": "application/pdf", "Cache-Control": "no-store" }); return res.end(b); }
     const zip = (name, b) => { res.writeHead(200, { "Content-Type": "application/zip", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }); res.end(b); };
     if (req.method === "GET" && path === "/bewijsmap-extension.zip") {
       if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return send(403, { error: "Not allowed" });
-      return zip("bewijsmap-extension.zip", await F.extensionZip(`http://${host}`));
+      return zip("bewijsmap-extension.zip", await F.extensionZip(origin));
     }
     if (req.method === "GET" && (m = path.match(/^\/zip\/([a-z]{2})$/))) { const s = S.mustSkill(m[1]), r = S.currentId(); return zip(`${s.name}.zip`, await F.skillZip(S.listItems().filter((i) => i.round === r && (i.skill === s.id || i.sideSkill === s.id)))); }
     if (req.method === "GET" && (m = path.match(/^\/bijlage\/([^/]+)\/([^/]+)$/))) {
@@ -157,13 +166,13 @@ const server = createServer(async (req, res) => {
       return createReadStream(file).pipe(res);
     }
     const r = match(req.method, path); if (!r) return send(404, { error: "Not found" });
-    const raw = req.method === "GET" ? null : await readBody(req);
+    const raw = req.method === "GET" ? null : await readBody(req, fromExtension ? 100_000 : MAX_FILE);
     const isJson = (req.headers["content-type"] || "").startsWith("application/json");
     let body = {}; if (isJson && raw?.length) try { body = JSON.parse(raw); } catch { throw new UserError("Invalid request"); }
     send(200, await r.fn({ p: r.p, body: body || {}, raw, url }));
   } catch (e) {
     if (!(e instanceof UserError)) console.error(e);
-    if (!res.headersSent) send(e.status || 500, { error: e instanceof UserError ? e.message : "Something went wrong: " + e.message }); else res.end();
+    if (!res.headersSent) send(e.status || 500, { ...(e.conflict ? { conflict: true } : {}), error: e instanceof UserError ? e.message : "Something went wrong: " + e.message }); else res.end();
   }
 });
 // If an earlier start of this app is still running, the new one takes over.
@@ -179,6 +188,7 @@ server.on("error", async (e) => {
   }
   console.error(`Port ${PORT} is already in use, probably by an older run of this app in another terminal window.\nStop it there with Ctrl+C, or run: kill $(lsof -ti tcp:${PORT} -s tcp:listen)`); process.exit(1);
 });
-server.on("listening", () => { S.migrate(); console.log(`Bewijsmap is running at http://localhost:${server.address().port}`); });
+server.on("listening", () => { S.migrate(); console.log(`Bewijsmap is running at ${process.env.PUBLIC_URL || `http://localhost:${server.address().port}`}${A.hosted ? " (hosted, password required)" : ""}`); });
+try { A.checkConfig(); } catch (e) { console.error(e.message); process.exit(1); }
 server.listen(PORT, HOST);
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, async () => { await F.disconnect().catch(() => {}); process.exit(0); });

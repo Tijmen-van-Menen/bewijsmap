@@ -1,0 +1,17 @@
+# Public internet: Caddy gets an HTTPS certificate for the host name in PUBLIC_URL by itself.
+# Use: docker compose -f compose.yaml -f compose.internet.yaml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${PUBLIC_URL:?Set PUBLIC_URL in .env}", "--to", "app:4317"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+    depends_on:
+      - app
+
+volumes:
+  caddy:

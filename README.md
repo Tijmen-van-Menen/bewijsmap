@@ -2,11 +2,14 @@
 
 A local web app to write evidence for LEF (Leveling Education Framework, Open-ICT at Hogeschool Utrecht) together with Claude, and upload it to Portflow per skill. *Bewijsmap* is Dutch for "evidence folder".
 
-It runs on your own computer and uses your own Claude subscription. There is no hosted version.
+It uses your own Claude subscription. Run it in one of two ways:
+
+- **Local**: on one computer, no password, reachable only from that computer.
+- **Self-hosted**: on a server of your own, behind HTTPS and a password, so you can use it from several devices.
 
 > Unofficial student project. Not affiliated with or endorsed by Hogeschool Utrecht, Drieam (Portflow), Instructure (Canvas) or Anthropic. Use it for your own portfolio and check your school's rules on AI and on tools like this.
 
-## Start with Docker
+## Local: start with Docker
 
 You need [Docker](https://docs.docker.com/get-docker/) and a paid claude.ai subscription.
 
@@ -24,7 +27,7 @@ docker compose exec app claude auth login
 
 Open http://localhost:4317. A short setup helps you connect Portflow, choose a collection and create your evaluation.
 
-The app is only reachable from your own computer. Your evidence is in the `data/` folder and your logins are in the Docker volume `login`. Stop with `docker compose down`; adding `-v` also deletes your logins.
+In this mode the app is only reachable from your own computer. Your evidence is in the `data/` folder and your logins are in the Docker volume `login`. Stop with `docker compose down`; adding `-v` also deletes your logins.
 
 On Linux the container runs as user 1000. If your own user id differs, make `data/` writable for it: `sudo chown -R 1000 data`.
 
@@ -34,7 +37,7 @@ Update:
 git pull && docker compose up -d --build
 ```
 
-## Start without Docker
+## Local: start without Docker
 
 You need Node 20.11 or newer and [Claude Code](https://code.claude.com), logged in with `claude auth login`.
 
@@ -43,6 +46,58 @@ npm install && npm start
 ```
 
 Don't run Docker and `npm start` at the same time: they share a port and the `data/` folder.
+
+## Self-hosted: use it from several devices
+
+The app then runs on one always-on machine, and your devices open it in the browser. Start with these steps on that machine:
+
+```bash
+git clone https://github.com/Tijmen-van-Menen/bewijsmap.git
+cd bewijsmap
+cp .env.example .env
+```
+
+Fill in `.env`:
+
+- `PUBLIC_URL`: the exact `https://` address you'll open, without a path.
+- `APP_PASSWORD`: at least 12 characters, for example from `openssl rand -base64 24`.
+
+The app refuses to start without a password or without HTTPS. Then choose one of the two options below.
+
+### Option 1: Tailscale (recommended)
+
+Only your own Tailscale devices can reach the app; nothing is open to the internet. [Install Tailscale](https://tailscale.com/download) on the server and your devices, and turn on [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your tailnet.
+
+```bash
+docker compose up -d --build
+sudo tailscale serve --bg 4317
+```
+
+`tailscale serve status` shows the address, such as `https://my-server.my-tailnet.ts.net`. Use that as `PUBLIC_URL`; after changing `.env`, run `docker compose up -d` again. Don't use `tailscale funnel`, because that makes the app public.
+
+### Option 2: public internet
+
+You need a domain name that points to the server, with ports 80 and 443 open. [Caddy](https://caddyserver.com) takes care of the HTTPS certificate.
+
+```bash
+docker compose -f compose.yaml -f compose.internet.yaml up -d --build
+```
+
+Anyone can then reach the login page, so use a long, unique password and keep the server updated. If you don't need this, use Tailscale.
+
+### After either option
+
+1. Log in to Claude once on the server: `docker compose exec app claude auth login`
+2. Open your address and log in with your password. A device stays logged in for 90 days.
+3. To connect Portflow, download the extension **from the hosted app** and install it on a computer. It is made for that address. Once connected, uploading works from all your devices, including your phone, until the Portflow login expires after 8 hours.
+
+Moving from local to hosted? Stop the local app, copy the contents of its `data/` folder to `data/` on the server, and start there. From then on use only the server, because two copies don't sync.
+
+If the same text is changed on two devices at once, the newest saved text stays and the other version is kept under *Files → Earlier versions*.
+
+Changing `APP_PASSWORD` and restarting logs out every device.
+
+> The app is made for one person. Everyone who logs in sees the same evidence and uses your Claude subscription and Portflow login, so don't share the password. Classmates should run their own copy with their own Claude account.
 
 ## How it works
 
@@ -66,7 +121,7 @@ The app calls `claude -p` with your subscription login. It removes `ANTHROPIC_*`
 
 The connection uses [portflow-mcp](https://github.com/christianchill/portflow-mcp) (in `vendor/`, MIT, with one addition to create collections). It is unofficial and relies on Portflow's internal API, which can change without notice.
 
-**Connecting** works through a small browser extension (`extension/`) that you download from the app. When you open Portflow in Canvas, the extension passes your Portflow login and portfolio id to the app on your own computer. That login lasts 8 hours. The extension only reads pages on `drieam.app` and only sends to this app. Every download contains its own key, so nobody else can connect your app to a different portfolio.
+**Connecting** works through a small browser extension (`extension/`) that you download from the app. When you open Portflow in Canvas, the extension passes your Portflow login and portfolio id to your own app. That login lasts 8 hours. The extension only reads pages on `drieam.app` and only sends to this app. Every download contains its own key, so nobody else can connect your app to a different portfolio.
 
 Without the extension you can paste a copied request (cURL) from Portflow, or a Canvas access token if your school allows those. If connecting doesn't work at all, download a zip per skill and drag the files into Portflow yourself.
 
@@ -77,6 +132,8 @@ The login is stored in `~/.portflow-token` (or `~/.canvas-token`), readable only
 Everything is stored as plain files in `data/`, outside git. Make your own backups. Deleted evidence moves to `data/prullenbak`. When you ask Claude something, the text of your evidence, your answers and your context are sent along; attachments and tokens are not.
 
 ## Development
+
+Hosted mode is enabled by `PUBLIC_URL` and `APP_PASSWORD`; see `lib/auth.js`.
 
 `npm test` runs the whole chain with a mock Canvas, Portflow and Claude. The text editor lives in `src/editor.js`; after changing it, build it with `npm run build`.
 
