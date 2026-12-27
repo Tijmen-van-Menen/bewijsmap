@@ -1,6 +1,8 @@
-# Bewijsmap
+# Evydex
 
-A local web app to write evidence for LEF (Leveling Education Framework, Open-ICT at Hogeschool Utrecht) together with Claude, and upload it to Portflow per skill. *Bewijsmap* is Dutch for "evidence folder".
+**Your evidence, written together.**
+
+A web app to write evidence for LEF (Leveling Education Framework, Open-ICT at Hogeschool Utrecht) together with Claude, and upload it to Portflow per skill. Formerly called *Bewijsmap*.
 
 It uses your own Claude subscription. Run it in one of two ways:
 
@@ -14,8 +16,8 @@ It uses your own Claude subscription. Run it in one of two ways:
 You need [Docker](https://docs.docker.com/get-docker/) and a paid claude.ai subscription.
 
 ```bash
-git clone https://github.com/Tijmen-van-Menen/bewijsmap.git
-cd bewijsmap
+git clone https://github.com/Tijmen-van-Menen/evydex.git
+cd evydex
 docker compose up -d --build
 ```
 
@@ -52,8 +54,8 @@ Don't run Docker and `npm start` at the same time: they share a port and the `da
 The app then runs on one always-on machine, and your devices open it in the browser. Start with these steps on that machine:
 
 ```bash
-git clone https://github.com/Tijmen-van-Menen/bewijsmap.git
-cd bewijsmap
+git clone https://github.com/Tijmen-van-Menen/evydex.git
+cd evydex
 cp .env.example .env
 ```
 

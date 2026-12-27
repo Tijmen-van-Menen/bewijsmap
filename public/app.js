@@ -14,7 +14,7 @@ const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path
 const e = encodeURIComponent;
 
 async function api(method, path, body, raw) {
-  const r = await fetch("/api" + path, { method, headers: { ...(method === "GET" ? {} : { "X-Bewijsmap": "1" }), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) })
+  const r = await fetch("/api" + path, { method, headers: { ...(method === "GET" ? {} : { "X-Evydex": "1" }), ...(raw ? { "Content-Type": "application/octet-stream" } : body ? { "Content-Type": "application/json" } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) })
     .catch(() => { throw new Error("The app isn't responding. Is it still running?"); });
   const v = await r.json().catch(() => ({})); if (r.status === 401 && v.login) { showLogin(); throw Object.assign(new Error("Log in first."), { login: true }); }
   if (!r.ok) throw Object.assign(new Error(v.error || "Something went wrong"), { conflict: v.conflict }); return v;
@@ -78,7 +78,7 @@ function saveText(id, body) {
 /* ---------- login (hosted mode) ---------- */
 function showLogin() {
   if ($("[data-form=login]")) return; stopWait(); clearTimeout(timer); if ($("#dlg").open) $("#dlg").close();
-  $("#app").innerHTML = `<div class="setup"><div><form class="stack" data-form="login"><div class="stack tight"><h1>Bewijsmap</h1><p class="muted">Log in to open your evidence.</p></div><div class="note bad" id="loginerr" role="alert" hidden></div><input type="text" name="username" value="bewijsmap" autocomplete="username" hidden><label class="field"><b>Password</b><input class="wide" type="password" name="password" autocomplete="current-password" required autofocus></label><div><button class="btn primary">Log in</button></div></form></div></div>`;
+  $("#app").innerHTML = `<div class="setup"><div><form class="stack" data-form="login"><div class="stack tight"><h1>Evydex</h1><p class="muted">Your evidence, written together. Log in to continue.</p></div><div class="note bad" id="loginerr" role="alert" hidden></div><input type="text" name="username" value="evydex" autocomplete="username" hidden><label class="field"><b>Password</b><input class="wide" type="password" name="password" autocomplete="current-password" required autofocus></label><div><button class="btn primary">Log in</button></div></form></div></div>`;
   $("[name=password]").focus();
 }
 
@@ -93,11 +93,11 @@ const daysTo = (d) => Math.round((new Date(d + "T00:00") - new Date(new Date().t
 const when = (r) => { if (!r.date) return ""; const n = daysTo(r.date); return n > 1 ? `${n} days until your evaluation` : n === 1 ? "Your evaluation is tomorrow" : n === 0 ? "Your evaluation is today" : `Evaluation was on ${day(r.date)}`; };
 function shell(body, r, id) {
   const nav = (h, k, ic, t) => `<a class="nav ${r === k ? "on" : ""}" href="#/${h}">${icon(ic)}${t}</a>`;
-  return `<div class="shell"><nav class="side" id="side" aria-label="Menu"><a class="brand" href="#/">Bewijsmap</a>
+  return `<div class="shell"><nav class="side" id="side" aria-label="Menu"><a class="brand" href="#/">Evydex</a>
   <button class="nav new" data-act="new">${icon("plus")}New evidence</button>${nav("", "", "home", "Skills")}${nav("stukken", "stukken", "doc", "Evidence")}${nav("archief", "archief", "box", "Past evaluations")}
   <div class="lab">${esc(round().name)}</div><div class="recents" data-keep="recents">${nowItems().map((i) => `<a href="#/stuk/${i.id}" class="${id === i.id ? "on" : ""}" title="${esc(i.title)}">${esc(i.title)}</a>`).join("") || `<p class="muted small" style="padding:4px 10px">No evidence yet</p>`}</div>
   <div class="bottom">${nav("ronde", "ronde", "plus", "Start a new evaluation")}${nav("instellingen", "instellingen", "gear", "Settings")}</div></nav>
-  <div class="main" data-keep="main"><button class="menu" data-act="menu" aria-label="Open menu">${icon("menu")}Bewijsmap</button>${body}</div></div>`;
+  <div class="main" data-keep="main"><button class="menu" data-act="menu" aria-label="Open menu">${icon("menu")}Evydex</button>${body}</div></div>`;
 }
 
 /* ---------- first-run setup ---------- */
@@ -106,7 +106,7 @@ function newSetup() { const last = D.rounds.at(-1); return { step: 0, school: sc
 const canvasOf = (f) => (/^https?:/.test(f.canvasUrl) ? f.canvasUrl : "https://canvas.hu.nl");
 const linkFields = (f) => `<div class="field"><b>Which school do you go to?</b><div class="choices">${Object.entries(SCHOOLS).map(([k, [n]]) => `<label><input type="radio" name="school" value="${k}" data-ch="school" ${f.school === k ? "checked" : ""}><span>${n}</span></label>`).join("")}</div></div>
   <label class="field" ${f.school === "anders" ? "" : "hidden"} id="otherurl"><b>Your school's Canvas address</b><input class="wide" type="text" name="canvasUrl" data-in="canvasurl" placeholder="https://canvas.yourschool.edu" value="${esc(f.canvasUrl)}"></label>
-  <div class="stack"><b style="font-weight:500">One time: add the connector to Chrome or Edge</b><ol class="steps"><li><a href="/bewijsmap-extension.zip" download>Download the extension</a> and unzip it somewhere permanent, such as Documents.</li><li>In your browser, go to <code>chrome://extensions</code> and turn on <b>Developer mode</b> at the top right. In Edge that's <code>edge://extensions</code>.</li><li>Click <b>Load unpacked</b> and choose the <code>bewijsmap-extension</code> folder.</li></ol></div>
+  <div class="stack"><b style="font-weight:500">One time: add the connector to Chrome or Edge</b><ol class="steps"><li><a href="/evydex-extension.zip" download>Download the extension</a> and unzip it somewhere permanent, such as Documents.</li><li>In your browser, go to <code>chrome://extensions</code> and turn on <b>Developer mode</b> at the top right. In Edge that's <code>edge://extensions</code>.</li><li>Click <b>Load unpacked</b> and choose the <code>evydex-extension</code> folder.</li></ol></div>
   <div class="stack"><b style="font-weight:500">Then: open Portflow</b><p class="muted small">Log in to Canvas as usual and click Portflow. This page continues by itself. A login lasts 8 hours; after that, just open Portflow again.</p><div class="row"><a class="btn primary" id="canvaslink" target="_blank" rel="noopener noreferrer" href="${esc(canvasOf(f))}">Open Canvas</a><span class="muted small"><span class="spin"></span>Waiting for Portflow…</span></div></div>
   <details ${f.token || f.ltiPath ? "open" : ""}><summary>Prefer not to use the extension?</summary><div class="stack" style="margin-top:12px"><div class="field"><b>Copied request or access token</b><span class="muted small">Open Portflow, press F12, choose Network and filter on <code>api/v1</code>. Click something in Portflow, right-click a request that contains <code>portfolios</code>, choose Copy → ‘Copy as cURL’ and paste it here. Works for 8 hours. If your school allows Canvas access tokens, you can paste one here too.</span><input class="wide" type="password" name="token" autocomplete="off" aria-label="Request or token" value="${esc(f.token || "")}"></div>
   <label class="field"><b>Link to Portflow</b><span class="muted small">Only needed with a Canvas token, if the app can't find the link by itself.</span><input class="wide" type="text" name="ltiPath" value="${esc(f.ltiPath)}"></label><div><button class="btn">Connect with this</button></div></div></details>`;
@@ -130,7 +130,7 @@ const nameDate = (f) => `<label class="field"><b>Evaluation name</b><input class
 function vSetup() {
   setup ||= newSetup(); const f = setup, err = f.error ? `<div class="note bad" role="alert">${esc(f.error)}</div>` : "";
   const steps = [
-    () => `<div class="stack tight"><h1>Welcome to Bewijsmap</h1><p class="muted">First we connect your Portflow, so one click puts your evidence in the right place.</p></div>${err}${pf?.connected ? `<div class="note good">Connected as ${esc(pf.name)}.</div>` : linkFields(f)}<div class="row between"><button type="button" class="btn link" data-act="skip">Connect later</button>${pf?.connected ? `<button class="btn primary">Continue</button>` : ""}</div>`,
+    () => `<div class="stack tight"><h1>Welcome to Evydex</h1><p class="muted">First we connect your Portflow, so one click puts your evidence in the right place.</p></div>${err}${pf?.connected ? `<div class="note good">Connected as ${esc(pf.name)}.</div>` : linkFields(f)}<div class="row between"><button type="button" class="btn link" data-act="skip">Connect later</button>${pf?.connected ? `<button class="btn primary">Continue</button>` : ""}</div>`,
     () => `<div class="stack tight"><h1>Where should your evidence go?</h1><p class="muted">Choose the Portflow collection for this evaluation. You can pick a different one for every new evaluation.</p></div>${err}${collPick(f.collectionId)}<div class="row between"><button type="button" class="btn link" data-act="back">Back</button><button class="btn primary" ${dest ? "" : "disabled"}>Continue</button></div>`,
     () => `<div class="stack tight"><h1>Your evaluation</h1><p class="muted">Every evaluation has its own folder. Previous ones are kept under ‘Past evaluations’.</p></div>${err}${nameDate(f)}<div class="field"><b>Which level do you want to show?</b>${levels(f.targets)}</div><div class="row between"><button type="button" class="btn link" data-act="back">Back</button><button class="btn primary">Continue</button></div>`,
     () => `<div class="stack tight"><h1>Tell us a bit about yourself</h1><p class="muted">Claude uses this to ask questions that fit your work.</p></div>${err}${ctxBox()}<div class="row between"><button type="button" class="btn link" data-act="back">Back</button><button class="btn primary">Get started</button></div>`,

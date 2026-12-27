@@ -9,25 +9,25 @@ import { mkdtempSync, writeFileSync, rmSync, statSync, readFileSync, existsSync 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const home = mkdtempSync(join(tmpdir(), "bewijsmap-")), root = resolve(import.meta.dirname, "..");
+const home = mkdtempSync(join(tmpdir(), "evydex-")), root = resolve(import.meta.dirname, "..");
 let mock, base, log, app, url;
 
 before(async () => {
   ({ mock, base, log } = await startMock());
-  app = spawn(process.execPath, ["server.js"], { cwd: root, env: { PATH: process.env.PATH, HOME: home, BEWIJSMAP_DATA: join(home, "data"), PORT: String(20000 + Math.floor(Math.random() * 30000)), BEWIJSMAP_CLAUDE_BIN: join(root, "test/fake-claude.mjs"), ANTHROPIC_API_KEY: "must-not-be-used", PORTFLOW_BASE_URL: base, NODE_OPTIONS: `--import=file://${join(root, "test/shim.mjs")}?mock=${base}` } });
+  app = spawn(process.execPath, ["server.js"], { cwd: root, env: { PATH: process.env.PATH, HOME: home, EVYDEX_DATA: join(home, "data"), PORT: String(20000 + Math.floor(Math.random() * 30000)), EVYDEX_CLAUDE_BIN: join(root, "test/fake-claude.mjs"), ANTHROPIC_API_KEY: "must-not-be-used", PORTFLOW_BASE_URL: base, NODE_OPTIONS: `--import=file://${join(root, "test/shim.mjs")}?mock=${base}` } });
   app.stderr.pipe(process.stderr);
   url = await new Promise((res, rej) => { app.stdout.on("data", (d) => { const m = String(d).match(/http:\S+/); if (m) res(m[0]); }); app.on("exit", () => rej(new Error("app stopped"))); });
 });
 after(() => { app?.kill(); mock?.close(); mock?.closeAllConnections(); rmSync(home, { recursive: true, force: true }); });
 
-const call = async (m, p, b, raw) => { const r = await fetch(url + "/api" + p, { method: m, headers: m === "GET" ? {} : { "X-Bewijsmap": "1", ...(raw ? {} : { "Content-Type": "application/json" }) }, body: raw || (b ? JSON.stringify(b) : undefined) }); return { status: r.status, v: await r.json() }; };
+const call = async (m, p, b, raw) => { const r = await fetch(url + "/api" + p, { method: m, headers: m === "GET" ? {} : { "X-Evydex": "1", ...(raw ? {} : { "Content-Type": "application/json" }) }, body: raw || (b ? JSON.stringify(b) : undefined) }); return { status: r.status, v: await r.json() }; };
 const ok = async (...a) => { const r = await call(...a); assert.equal(r.status, 200, JSON.stringify(r.v)); return r.v; };
 const idle = async () => { for (let i = 0; i < 100; i++) { const s = await ok("GET", "/state"); if (!Object.keys(s.busy).length) return s; await new Promise((r) => setTimeout(r, 50)); } throw new Error("stays busy"); };
 let id;
 
 test("other websites cannot use the app", async () => {
   assert.equal((await fetch(url + "/api/items", { method: "POST" })).status, 403);
-  assert.equal((await fetch(url + "/api/items", { method: "POST", headers: { "X-Bewijsmap": "1", Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await fetch(url + "/api/items", { method: "POST", headers: { "X-Evydex": "1", Origin: "https://evil.example" } })).status, 403);
   const st = await new Promise((r) => request(url + "/api/state", { headers: { Host: "evil.example" } }, (x) => { x.resume(); r(x.statusCode); }).end());
   assert.equal(st, 403);
 });
@@ -111,13 +111,18 @@ test("past evaluations: add, sort and remove when empty", async () => {
 });
 test("extension: only your own download can connect", async () => {
   await ok("DELETE", "/portflow"); assert.equal((await ok("GET", "/portflow/sessie")).valid, false);
-  assert.equal((await fetch(url + "/bewijsmap-extension.zip", { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
-  const zip = await JSZip.loadAsync(await (await fetch(url + "/bewijsmap-extension.zip")).arrayBuffer()), cfg = await zip.file("bewijsmap-extension/config.js").async("string");
+  assert.equal((await fetch(url + "/evydex-extension.zip", { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  const zip = await JSZip.loadAsync(await (await fetch(url + "/evydex-extension.zip")).arrayBuffer()), cfg = await zip.file("evydex-extension/config.js").async("string");
   assert.ok(cfg.includes(url)); const sleutel = cfg.match(/KEY = "(\w+)"/)[1];
-  const post = (b, Origin = "chrome-extension://abc") => fetch(url + "/api/portflow/sessie", { method: "POST", headers: { "Content-Type": "application/json", "X-Bewijsmap": "1", Origin }, body: JSON.stringify({ token: JWT, portfolioId: 55, base: "https://portfolio.drieam.app", sleutel, ...b }) }).then((r) => r.status);
+  const post = (b, Origin = "chrome-extension://abc") => fetch(url + "/api/portflow/sessie", { method: "POST", headers: { "Content-Type": "application/json", "X-Evydex": "1", Origin }, body: JSON.stringify({ token: JWT, portfolioId: 55, base: "https://portfolio.drieam.app", sleutel, ...b }) }).then((r) => r.status);
   assert.equal(await post({ sleutel: "wrong" }), 403); assert.equal(await post({}, "https://evil.example"), 403); assert.equal(await post({ base: "https://drieam.app.evil.example" }), 400); assert.equal(await post({ token: "x" }), 400);
   assert.equal((await ok("GET", "/portflow/sessie")).valid, false);
   assert.equal(await post({}), 200); const st = await ok("GET", "/portflow"); assert.equal(st.connected, true); assert.equal(st.autoRenew, false); assert.ok(st.until > Date.now());
+});
+test("an extension installed under the former name still connects", async () => {
+  const zip = await JSZip.loadAsync(await (await fetch(url + "/evydex-extension.zip")).arrayBuffer()), sleutel = (await zip.file("evydex-extension/config.js").async("string")).match(/KEY = "(\w+)"/)[1];
+  const r = await fetch(url + "/api/portflow/sessie", { method: "POST", headers: { "Content-Type": "application/json", "X-Bewijsmap": "1", Origin: "chrome-extension://old" }, body: JSON.stringify({ token: JWT, portfolioId: 55, base: "https://portfolio.drieam.app", sleutel }) });
+  assert.equal(r.status, 200);
 });
 test("zip as a fallback", async () => {
   const zip = await JSZip.loadAsync(await (await fetch(url + "/zip/rf")).arrayBuffer()), names = Object.keys(zip.files);

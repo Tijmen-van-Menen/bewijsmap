@@ -610,7 +610,7 @@ server.registerTool(
   })
 );
 
-// Added for Bewijsmap; see SOURCE.txt.
+// Added for Evydex; see SOURCE.txt.
 server.registerTool(
   "create_collection",
   {

@@ -141,7 +141,8 @@ const server = createServer(async (req, res) => {
     const origin = A.originOf(req, server.address().port);
     if (!origin) return send(403, { error: A.hosted ? "This address isn't configured. Check PUBLIC_URL." : "Not allowed" });
     const fromExtension = req.method === "POST" && req.url === "/api/portflow/sessie"; // carries its own secret key instead of a login
-    if (req.method !== "GET" && (req.headers["x-bewijsmap"] !== "1" || (req.headers.origin && req.headers.origin !== origin && !(fromExtension && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Not allowed" });
+    // x-bewijsmap: the app's former name, still sent by extensions installed before the rename.
+    if (req.method !== "GET" && ((req.headers["x-evydex"] || req.headers["x-bewijsmap"]) !== "1" || (req.headers.origin && req.headers.origin !== origin && !(fromExtension && req.headers.origin.startsWith("chrome-extension://"))))) return send(403, { error: "Not allowed" });
     const url = new URL(req.url, origin), path = url.pathname;
     res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer");
     if (req.method === "GET" && STATIC[path]) { res.writeHead(200, { "Content-Type": TYPES[extname(STATIC[path])], "Cache-Control": "no-cache" }); return res.end(readFileSync(join(S.ROOT, STATIC[path]))); }
@@ -155,9 +156,9 @@ const server = createServer(async (req, res) => {
     let m;
     if (req.method === "GET" && (m = path.match(/^\/pdf\/([^/]+)$/))) { const it = S.getItem(m[1]); const b = await toPdf(it, F.subtitle(it)); res.writeHead(200, { "Content-Type": "application/pdf", "Cache-Control": "no-store" }); return res.end(b); }
     const zip = (name, b) => { res.writeHead(200, { "Content-Type": "application/zip", "Cache-Control": "no-store", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }); res.end(b); };
-    if (req.method === "GET" && path === "/bewijsmap-extension.zip") {
+    if (req.method === "GET" && path === "/evydex-extension.zip") {
       if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") return send(403, { error: "Not allowed" });
-      return zip("bewijsmap-extension.zip", await F.extensionZip(origin));
+      return zip("evydex-extension.zip", await F.extensionZip(origin));
     }
     if (req.method === "GET" && (m = path.match(/^\/zip\/([a-z]{2})$/))) { const s = S.mustSkill(m[1]), r = S.currentId(); return zip(`${s.name}.zip`, await F.skillZip(S.listItems().filter((i) => i.round === r && (i.skill === s.id || i.sideSkill === s.id)))); }
     if (req.method === "GET" && (m = path.match(/^\/bijlage\/([^/]+)\/([^/]+)$/))) {
@@ -181,14 +182,14 @@ server.on("error", async (e) => {
   if (e.code !== "EADDRINUSE") { console.error(e); process.exit(1); }
   if (!tried) {
     tried = true;
-    const r = await fetch(`http://127.0.0.1:${PORT}/api/stop`, { method: "POST", headers: { "X-Bewijsmap": "1" }, signal: AbortSignal.timeout(3000) }).catch(() => null);
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/stop`, { method: "POST", headers: { "X-Evydex": "1", "X-Bewijsmap": "1" }, signal: AbortSignal.timeout(3000) }).catch(() => null);
     if (r?.ok) { console.log("Stopped the previous run of the app."); return setTimeout(() => server.listen(PORT, HOST), 700); }
     if (r?.status === 423) { console.error("The app is already running in Docker. Stop it first with: docker compose down"); process.exit(1); }
     if (r?.status === 409) { console.error("The app is already running and Claude is still busy. Wait a moment and try again."); process.exit(1); }
   }
   console.error(`Port ${PORT} is already in use, probably by an older run of this app in another terminal window.\nStop it there with Ctrl+C, or run: kill $(lsof -ti tcp:${PORT} -s tcp:listen)`); process.exit(1);
 });
-server.on("listening", () => { S.migrate(); console.log(`Bewijsmap is running at ${process.env.PUBLIC_URL || `http://localhost:${server.address().port}`}${A.hosted ? " (hosted, password required)" : ""}`); });
+server.on("listening", () => { S.migrate(); console.log(`Evydex is running at ${process.env.PUBLIC_URL || `http://localhost:${server.address().port}`}${A.hosted ? " (hosted, password required)" : ""}`); });
 try { A.checkConfig(); } catch (e) { console.error(e.message); process.exit(1); }
 server.listen(PORT, HOST);
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, async () => { await F.disconnect().catch(() => {}); process.exit(0); });

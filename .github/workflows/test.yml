@@ -30,7 +30,7 @@ jobs:
           curl -fsS localhost:4317/editor.js -o /dev/null
           curl -fsS localhost:4317/api/claude | grep -q '"loggedIn":false'
           docker compose exec -T app claude --version
-          id=$(curl -fsS -X POST localhost:4317/api/rondes -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"name":"CI"}' >/dev/null; curl -fsS -X POST localhost:4317/api/items -H 'X-Bewijsmap: 1' -H 'Content-Type: application/json' -d '{"title":"Sample","text":"## Hi"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          id=$(curl -fsS -X POST localhost:4317/api/rondes -H 'X-Evydex: 1' -H 'Content-Type: application/json' -d '{"name":"CI"}' >/dev/null; curl -fsS -X POST localhost:4317/api/items -H 'X-Evydex: 1' -H 'Content-Type: application/json' -d '{"title":"Sample","text":"## Hi"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
           curl -fsS localhost:4317/pdf/$id | head -c 5 | grep -q '%PDF-'
           # Only published on localhost
           docker compose port app 4317 | grep -q '^127.0.0.1:'
@@ -51,7 +51,7 @@ jobs:
           sleep 3
           test "$(curl -ks -o /dev/null -w '%{http_code}' https://localhost/api/state)" = 401
           test "$(curl -ks -o /dev/null -w '%{http_code}' https://localhost/)" = 200
-          curl -kfsS -c jar -X POST https://localhost/api/login -H 'X-Bewijsmap: 1' -H 'Origin: https://localhost' -H 'Content-Type: application/json' -d '{"password":"only-for-this-test"}'
+          curl -kfsS -c jar -X POST https://localhost/api/login -H 'X-Evydex: 1' -H 'Origin: https://localhost' -H 'Content-Type: application/json' -d '{"password":"only-for-this-test"}'
           curl -kfsS -b jar https://localhost/api/state | grep -q '"hosted":true'
           docker compose logs
           docker compose down

@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 test("old data goes to the archive", async () => {
-  const d = mkdtempSync(join(tmpdir(), "bewijsmap-m-")); process.env.BEWIJSMAP_DATA = d;
+  const d = mkdtempSync(join(tmpdir(), "evydex-m-")); process.env.EVYDEX_DATA = d;
   for (const x of ["items", "vragen"]) mkdirSync(join(d, x));
   writeFileSync(join(d, "settings.json"), JSON.stringify({ targets: { rf: 2 }, context: "hi" }));
   writeFileSync(join(d, "items", "abcdef1.json"), JSON.stringify({ id: "abcdef1", title: "Old", text: "t", criteria: [], files: [], versions: [], chat: [], improvements: [], createdAt: "2026-11-01" }));
