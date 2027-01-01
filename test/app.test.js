@@ -100,6 +100,12 @@ test("files in the chat reach Claude, and only become evidence when asked", asyn
   assert.equal((await call("DELETE", `/items/${id}/chatbestanden/${img}`)).status, 409); assert.equal((await fetch(`${url}/chatbestand/${id}/${img}`)).headers.get("content-type"), "image/png");
   assert.ok((await ok("POST", `/items/${id}/chatbestanden/${img}/bewijs`)).files.some((f) => f.name === img)); await ok("DELETE", `/items/${id}/bijlagen/${img}`);
 });
+test("comments on selected text go along with the message", async () => {
+  assert.equal((await call("POST", `/items/${id}/chat`, { comments: [{ source: "text", quote: "x", text: " " }] })).status, 400);
+  await ok("POST", `/items/${id}/chat`, { comments: [{ source: "text", quote: "Changed", before: "", after: "", text: "shorter", junk: 1 }] }); const it = (await idle()).items.find((i) => i.id === id);
+  assert.match(it.chat.at(-1).tekst, /comments/); assert.deepEqual(it.chat.at(-2).comments, [{ source: "text", quote: "Changed", before: "", after: "", text: "shorter" }]);
+  await ok("POST", `/items/${id}/bijlagen?name=notes.txt`, null, Buffer.from("line in file")); assert.equal((await ok("GET", `/items/${id}/bijlagen/notes.txt/tekst`)).text, "line in file"); await ok("DELETE", `/items/${id}/bijlagen/notes.txt`);
+});
 test("new evaluation: old evidence is kept and locked", async () => {
   const before = await ok("GET", "/state"), eerste = before.currentId;
   await ok("POST", "/rondes", { name: "Evaluation 2", collectionId: "11", targets: { rf: 3 } });
@@ -136,6 +142,12 @@ test("an extension installed under the former name still connects", async () => 
   const zip = await JSZip.loadAsync(await (await fetch(url + "/evydex-extension.zip")).arrayBuffer()), sleutel = (await zip.file("evydex-extension/config.js").async("string")).match(/KEY = "(\w+)"/)[1];
   const r = await fetch(url + "/api/portflow/sessie", { method: "POST", headers: { "Content-Type": "application/json", "X-Bewijsmap": "1", Origin: "chrome-extension://old" }, body: JSON.stringify({ token: JWT, portfolioId: 55, base: "https://portfolio.drieam.app", sleutel }) });
   assert.equal(r.status, 200);
+});
+test("handing over a login through a tab asks who it is first", async () => {
+  await ok("DELETE", "/portflow"); const h = { token: JWT, portfolioId: 55, base: "https://portfolio.drieam.app" };
+  assert.deepEqual(await ok("POST", "/portflow/overdracht", h), { name: "Test Student" }); assert.equal((await ok("GET", "/portflow/sessie")).valid, false);
+  assert.equal((await call("POST", "/portflow/overdracht", { ...h, base: "https://evil.example", confirmed: true })).status, 400);
+  await ok("POST", "/portflow/overdracht", { ...h, confirmed: true }); assert.equal((await ok("GET", "/portflow")).connected, true);
 });
 test("zip as a fallback", async () => {
   const zip = await JSZip.loadAsync(await (await fetch(url + "/zip/rf")).arrayBuffer()), names = Object.keys(zip.files);

@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Evydex connector</title>
+<style>:root{color-scheme:light dark}body{width:330px;box-sizing:border-box;margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;background:light-dark(#FAF9F5,#262624);color:light-dark(#1A1915,#F5F3EB)}h1{font:500 18px Georgia,serif;margin:0 0 8px}p{margin:0 0 12px}label{display:block;font-weight:500;margin-bottom:4px}input{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid light-dark(#CFCBBD,#56544E);background:light-dark(#fff,#30302D);color:inherit;font:inherit}button{font:inherit;font-weight:500;padding:7px 13px;border-radius:8px;border:1px solid light-dark(#CFCBBD,#56544E);background:none;color:inherit;cursor:pointer;margin:0 6px 12px 0}button.main{background:light-dark(#1A1915,#F5F3EB);color:light-dark(#FAF9F5,#1F1E1C)}small{opacity:.75}[hidden]{display:none}</style></head>
+<body><h1>Evydex connector</h1><p id="status" role="status"></p>
+<button id="send" class="main" hidden>Send login to Evydex</button><button id="retry" hidden>Try again</button>
+<form id="f"><label for="app">Address of your Evydex</label><input id="app" type="url" required spellcheck="false"><p></p><button>Save address</button></form>
+<small>Use the address you see when Evydex is open, for example https://my-server.my-tailnet.ts.net</small>
+<script src="config.js"></script><script src="popup.js"></script></body></html>

@@ -49,11 +49,11 @@ async function writeDoc(skill) {
   const it = S.createItem({ title: r.titel.slice(0, 200), text: r.document.trim(), skill, basis: P.answersText(d) });
   S.saveDraft(skill, { ...S.getDraft(skill), lastItem: it.id });
 }
-async function chat(id, message, names) {
+async function chat(id, message, names, comments) {
   const it = S.getItem(id), at = () => new Date().toISOString();
-  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}) }] });
+  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}), ...(comments.length ? { comments } : {}) }] });
   const files = await M.loadChatFiles(id, names, it.chat);
-  const r = await C.ask({ ...P.chat(it, message, files), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
+  const r = await C.ask({ ...P.chat(it, message, files, comments), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
   S.patchItem(id, { chat: [...cur.chat, { van: "claude", tekst: r.antwoord, at: at() }], ...(doc && doc !== it.text.trim() ? { proposal: { text: doc, base: it.text } } : {}) });
 }
 
@@ -101,7 +101,9 @@ const routes = [
   ["POST", "/api/items/:id/beoordelen", ({ p }) => { if (!S.openItem(p.id).text.trim()) throw new UserError("There is no text to assess yet."); return job("stuk:" + p.id, "beoordelen", () => scan(p.id)); }],
   ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); const names = [...new Set((Array.isArray(body.files) ? body.files : []).map(S.safeName))];
     if (names.length > M.MAX_CHAT_FILES) throw new UserError(`Send at most ${M.MAX_CHAT_FILES} files at a time.`); names.forEach((n) => S.chatFilePath(p.id, n));
-    if (!m && !names.length) throw new UserError("Type a message or add a file first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m, names)); }],
+    const cut = (v, n) => String(v ?? "").slice(0, n), comments = (Array.isArray(body.comments) ? body.comments : []).slice(0, 20).map((c) => ({ source: cut(c?.source, 200), quote: cut(c?.quote, 3000), before: cut(c?.before, 100), after: cut(c?.after, 100), text: cut(c?.text, 4000).trim() })).filter((c) => c.quote.trim() && c.text);
+    if (!m && !names.length && !comments.length) throw new UserError("Type a message, add a comment or add a file first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m, names, comments)); }],
+  ["GET", "/api/items/:id/bijlagen/:name/tekst", async ({ p }) => { const t = (await extract(p.name, readFileSync(S.filePath(p.id, p.name)))).text; return { text: t.slice(0, 300_000) }; }],
   ["POST", "/api/items/:id/chatbestanden", async ({ p, raw, url }) => { S.openItem(p.id); const name = S.safeName(url.searchParams.get("name") || ""); await M.checkChatFile(name, raw); return S.addChatFile(p.id, name, raw); }],
   ["DELETE", "/api/items/:id/chatbestanden/:name", ({ p }) => { S.openItem(p.id); S.removeChatFile(p.id, p.name); return {}; }],
   ["POST", "/api/items/:id/chatbestanden/:name/bewijs", ({ p }) => { S.openItem(p.id); return S.addFile(p.id, p.name, readFileSync(S.chatFilePath(p.id, p.name))); }],
@@ -119,6 +121,7 @@ const routes = [
   ["DELETE", "/api/portflow", async () => { await F.forget(); return {}; }],
   ["GET", "/api/portflow/sessie", () => F.session()],
   ["POST", "/api/portflow/sessie", ({ body }) => F.receiveSession(body)],
+  ["POST", "/api/portflow/overdracht", ({ body }) => F.handOver(body)],
   ["GET", "/api/portflow/doelen", () => F.targets()],
   ["POST", "/api/portflow/collecties", ({ body }) => F.createCollection(body.name, body.sectionId)],
   ["PUT", "/api/portflow/keuze/:skill", ({ p, body }) => { F.rememberTargets(p.skill, String(body.collectionId || ""), String(body.collectionName || ""), (body.goalIds || []).map(String)); return {}; }],

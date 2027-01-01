@@ -6,7 +6,7 @@ import { TableKit } from "@tiptap/extension-table";
 import { TaskList, TaskItem } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 const OPEN = /\[(AANVULLEN|BEWIJS OPHALEN|TO ADD|PROOF NEEDED)\b[^\]]*\]/g;
@@ -24,6 +24,25 @@ const OpenSpots = Extension.create({
     return DecorationSet.create(state.doc, found);
   } } })],
 });
+// Passages with a comment that hasn't been sent yet. Only shown on screen, and they move along while you type.
+const commentKey = new PluginKey("comments");
+const Comments = Extension.create({
+  name: "comments",
+  addProseMirrorPlugins: () => [new Plugin({
+    key: commentKey,
+    state: {
+      init: () => DecorationSet.empty,
+      apply(tr, set) {
+        set = set.map(tr.mapping, tr.doc); const m = tr.getMeta(commentKey); if (!m) return set;
+        if (m.add) return set.add(tr.doc, [Decoration.inline(m.add.from, m.add.to, { class: "commented" }, { id: m.add.id })]);
+        return m.clear ? DecorationSet.empty : set.remove(set.find(undefined, undefined, (x) => x.id === m.remove));
+      },
+    },
+    props: { decorations: (state) => commentKey.getState(state) },
+  })],
+});
+export const markComment = (editor, change) => { if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(commentKey, change).setMeta("addToHistory", false)); };
+
 // The markdown writer escapes brackets; for our gap markers that must be undone, or the app won't recognise them.
 // &lt; and &amp; also become plain characters again where that can't form HTML. Code is left alone.
 const clean = (s) => s.replace(/\\\[(AANVULLEN|BEWIJS OPHALEN|TO ADD|PROOF NEEDED)\b([\s\S]*?)\\?\]/g, (_, k, r) => `[${k}${r.replace(/\\([[\]_*~`])/g, "$1")}]`)
@@ -34,7 +53,7 @@ export function createEditor({ lang = "nl", element, markdown, editable, imageUr
   const Img = Image.extend({ renderHTML({ HTMLAttributes: a }) { return ["img", { alt: a.alt || "", title: a.title, src: imageUrl(a.src) }]; } });
   const editor = new Editor({
     element, editable, content: markdown, contentType: "markdown", injectCSS: false,
-    extensions: [StarterKit.configure({ link: { openOnClick: false }, underline: false, heading: { levels: [1, 2, 3, 4] } }), Img, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }), Markdown, OpenSpots, Placeholder.configure({ placeholder: "Write here yourself, or ask Claude to start" })],
+    extensions: [StarterKit.configure({ link: { openOnClick: false }, underline: false, heading: { levels: [1, 2, 3, 4] } }), Img, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }), Markdown, OpenSpots, Comments, Placeholder.configure({ placeholder: "Write here yourself, or ask Claude to start" })],
     editorProps: { attributes: { class: "md", "aria-label": "Text", role: "textbox", "aria-multiline": "true", spellcheck: "true", lang } },
     onUpdate: ({ editor }) => onChange(tidy(editor.getMarkdown())),
     onTransaction: ({ editor }) => onState?.(editor),

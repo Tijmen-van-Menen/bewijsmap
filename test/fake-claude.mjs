@@ -7,7 +7,7 @@ const s = JSON.parse(process.argv[process.argv.indexOf("--json-schema") + 1]).pr
 const content = stream ? JSON.parse(stdin).message.content : [], prompt = stream ? content.at(-1).text : stdin;
 const out = s.vragen ? { focus: "Focus", vragen: [1, 2, 3].map((n) => ({ vraag: "Question " + n, hulp: "h", label: "l", criteria: ["rf2.1"] })) }
   : s.titel ? { titel: "My reflection", document: "## Situation\n\n" + (prompt.includes("answer-one") ? "answer-one" : "LOST") + "\n\n[AANVULLEN: date]" }
-  : s.antwoord ? stream || prompt.includes("# Files in the chat") ? { antwoord: "Saw " + content.filter((c) => c.source).map((c) => c.type + ":" + c.source.media_type).join(",") + (prompt.includes("note from file") ? " text" : ""), document: null } : { antwoord: "Done", document: "## Situation\n\nComplete story." }
+  : s.antwoord ? stream || prompt.includes("# Files in the chat") || prompt.includes("# Comments on selected text") ? { antwoord: "Saw " + content.filter((c) => c.source).map((c) => c.type + ":" + c.source.media_type).join(",") + (prompt.includes("note from file") ? " text" : "") + (prompt.includes("# Comments on selected text") ? " comments" : ""), document: null } : { antwoord: "Done", document: "## Situation\n\nComplete story." }
   : { oordeel: "sterk", samenvatting: "Good", criteria: [{ id: "rf2.1", status: "ok", waar: "Situation", toelichting: "" }, { id: "xx9.9", status: "ok", waar: "", toelichting: "" }], verbeterpunten: [] };
 if (stream) console.log(JSON.stringify({ type: "system" }));
 console.log(JSON.stringify({ type: "result", is_error: false, structured_output: out }));

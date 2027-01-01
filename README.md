@@ -119,7 +119,7 @@ Changing `APP_PASSWORD` and restarting logs out every device.
 
 1. **Questions**: Claude asks questions based on the literal LEF criteria, your context and your other evidence. *Ask follow-ups* digs deeper.
 2. **Writing**: Claude writes a first draft from your answers. It is told not to invent facts; what's missing is marked as a gap, such as `[AANVULLEN: …]` or `[TO ADD: …]`.
-3. **Refining**: ask for changes in the chat next to the document. You can send photos, screenshots, PDFs, Word files and code along; *Use as evidence* turns one into an attachment. Every proposal is shown as a diff, and you decide whether it goes in.
+3. **Refining**: ask for changes in the chat next to the document. You can send photos, screenshots, PDFs, Word files and code along; *Use as evidence* turns one into an attachment. Select text in the document, an attachment, the assessment or an answer to comment on exactly that passage. Every proposal is shown as a diff, and you decide whether it goes in.
 4. **Assessing**: Claude checks the evidence against the criteria for your target level. It's an aid; your teacher decides.
 5. **Uploading**: *To Portflow* uploads all evidence for a skill to your evaluation's collection, linked to goals. Later changes become a new version of the same evidence.
 
@@ -137,7 +137,7 @@ The app calls `claude -p` with your subscription login. It removes `ANTHROPIC_*`
 
 The connection uses [portflow-mcp](https://github.com/christianchill/portflow-mcp) (in `vendor/`, MIT, with one addition to create collections). It is unofficial and relies on Portflow's internal API, which can change without notice.
 
-**Connecting** works through a small browser extension (`extension/`) that you download from the app. When you open Portflow in Canvas, the extension passes your Portflow login and portfolio id to your own app. That login lasts 8 hours. The extension only reads pages on `drieam.app` and only sends to this app. Every download contains its own key, so nobody else can connect your app to a different portfolio.
+**Connecting** works through a small browser extension (`extension/`) that you download from the app. When you open Portflow in Canvas, the extension passes your Portflow login and portfolio id to your own app. That login lasts 8 hours. The extension only reads pages on `drieam.app` and only sends to this app. Every download contains its own key, so nobody else can connect your app to a different portfolio. It belongs to the address you downloaded it from: if Evydex moves, for example from localhost to a server, remove the extension and download it again there. Click the extension's icon to see whether it works; it can also send the login through a tab.
 
 Without the extension you can paste a copied request (cURL) from Portflow, or a Canvas access token if your school allows those. If connecting doesn't work at all, download a zip per skill and drag the files into Portflow yourself.
 

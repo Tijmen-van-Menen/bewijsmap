@@ -30,7 +30,7 @@ test("refuses to start with an unsafe configuration", () => {
 });
 test("nothing is readable without logging in", async () => {
   for (const p of ["/api/state", "/api/claude", "/api/portflow", "/pdf/abcdef", "/zip/rf", "/bijlage/abcdef/x.png", "/chatbestand/abcdef/x.png", "/evydex-extension.zip"]) assert.equal((await call("GET", p)).status, 401, p);
-  for (const p of ["/api/items", "/api/stop", "/api/logout", "/api/rondes"]) assert.equal((await call("POST", p, { body: {} })).status, 401, p);
+  for (const p of ["/api/items", "/api/stop", "/api/logout", "/api/rondes", "/api/portflow/overdracht"]) assert.equal((await call("POST", p, { body: {} })).status, 401, p);
   assert.equal((await call("GET", "/")).status, 200);
   assert.equal((await call("GET", "/", { host: "evil.example" })).status, 403);
 });

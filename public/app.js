@@ -1,5 +1,5 @@
 import { Marked, lexer } from "/marked.js";
-import { createEditor } from "/editor.js";
+import { createEditor, markComment } from "/editor.js";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const RATING = { sterk: "Strong", oke: "Okay", zwak: "Weak", niet_bruikbaar: "Doesn't fit" };
@@ -8,8 +8,8 @@ const KIND = { product: "Product skills", sociaal: "Social skills", persoon: "Pe
 const PROOF = [["heb", "I have it"], ["ophalen", "I can get it"], ["geen", "I don't have it"]];
 const LVL = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
 const SCHOOLS = { hu: ["Hogeschool Utrecht", "https://canvas.hu.nl", ""], fontys: ["Fontys ICT", "https://fontysict.instructure.com", "/accounts/1/external_tools/23360?launch_type=global_navigation"], anders: ["Other school", "", ""] };
-let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, pf = null, claude = null, dest = null, setup = null;
-const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
+let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, comments = {}, pf = null, claude = null, dest = null, setup = null;
+const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", note: "M5 4h14v12h-7l-4 4v-4H5z", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const e = encodeURIComponent;
 
@@ -107,7 +107,7 @@ const canvasOf = (f) => (/^https?:/.test(f.canvasUrl) ? f.canvasUrl : "https://c
 const linkFields = (f) => `<div class="field"><b>Which school do you go to?</b><div class="choices">${Object.entries(SCHOOLS).map(([k, [n]]) => `<label><input type="radio" name="school" value="${k}" data-ch="school" ${f.school === k ? "checked" : ""}><span>${n}</span></label>`).join("")}</div></div>
   <label class="field" ${f.school === "anders" ? "" : "hidden"} id="otherurl"><b>Your school's Canvas address</b><input class="wide" type="text" name="canvasUrl" data-in="canvasurl" placeholder="https://canvas.yourschool.edu" value="${esc(f.canvasUrl)}"></label>
   <div class="stack"><b style="font-weight:500">One time: add the connector to Chrome or Edge</b><ol class="steps"><li><a href="/evydex-extension.zip" download>Download the extension</a> and unzip it somewhere permanent, such as Documents.</li><li>In your browser, go to <code>chrome://extensions</code> and turn on <b>Developer mode</b> at the top right. In Edge that's <code>edge://extensions</code>.</li><li>Click <b>Load unpacked</b> and choose the <code>evydex-extension</code> folder.</li></ol></div>
-  <div class="stack"><b style="font-weight:500">Then: open Portflow</b><p class="muted small">Log in to Canvas as usual and click Portflow. This page continues by itself. A login lasts 8 hours; after that, just open Portflow again.</p><div class="row"><a class="btn primary" id="canvaslink" target="_blank" rel="noopener noreferrer" href="${esc(canvasOf(f))}">Open Canvas</a><span class="muted small"><span class="spin"></span>Waiting for Portflow…</span></div></div>
+  <p class="muted small">${D?.hosted ? "Did you install the extension before, from another address such as localhost? Remove that one first; each download belongs to one address. " : ""}Nothing happening? Click the extension's icon in your browser: it shows what's wrong and can send the login through a tab.</p><div class="stack"><b style="font-weight:500">Then: open Portflow</b><p class="muted small">Log in to Canvas as usual and click Portflow. This page continues by itself. A login lasts 8 hours; after that, just open Portflow again.</p><div class="row"><a class="btn primary" id="canvaslink" target="_blank" rel="noopener noreferrer" href="${esc(canvasOf(f))}">Open Canvas</a><span class="muted small"><span class="spin"></span>Waiting for Portflow…</span></div></div>
   <details ${f.token || f.ltiPath ? "open" : ""}><summary>Prefer not to use the extension?</summary><div class="stack" style="margin-top:12px"><div class="field"><b>Copied request or access token</b><span class="muted small">Open Portflow, press F12, choose Network and filter on <code>api/v1</code>. Click something in Portflow, right-click a request that contains <code>portfolios</code>, choose Copy → ‘Copy as cURL’ and paste it here. Works for 8 hours. If your school allows Canvas access tokens, you can paste one here too.</span><input class="wide" type="password" name="token" autocomplete="off" aria-label="Request or token" value="${esc(f.token || "")}"></div>
   <label class="field"><b>Link to Portflow</b><span class="muted small">Only needed with a Canvas token, if the app can't find the link by itself.</span><input class="wide" type="text" name="ltiPath" value="${esc(f.ltiPath)}"></label><div><button class="btn">Connect with this</button></div></div></details>`;
 // Wait until the extension has passed on a (new) login.
@@ -283,18 +283,55 @@ async function addChatFiles(id, files) {
   }
 }
 const msgFiles = (m, it, old) => !m.files?.length ? "" : `<div class="mfiles">${m.files.map((f) => `<figure><a href="${chatUrl(it.id, f.name)}" target="_blank">${IMG.test(f.name) ? `<img src="${chatUrl(it.id, f.name)}" alt="${esc(f.name)}" loading="lazy">` : `<span class="fchip">${icon("doc")}<span>${esc(f.name)}</span></span>`}</a>${old ? "" : `<button class="btn link small" data-act="chatuse" data-name="${esc(f.name)}">Use as evidence</button>`}</figure>`).join("")}</div>`;
+/* Comments on selected text. They collect above the message box and go to Claude together. */
+const SRC = (s) => (s === "text" ? "" : s === "chat" ? "Claude's answer" : s === "scan" ? "Assessment" : s.startsWith("file:") ? s.slice(5) : "");
+const quoteHtml = (c) => `${SRC(c.source) ? `<small>${esc(SRC(c.source))}</small>` : ""}<q>${esc(c.quote.length > 160 ? c.quote.slice(0, 160) + "…" : c.quote)}</q><span>${esc(c.text)}</span>`;
+const msgComments = (m) => !m.comments?.length ? "" : `<div class="mcomments">${m.comments.map((c) => `<div class="cmt">${quoteHtml(c)}</div>`).join("")}</div>`;
+const commentsHtml = (id) => (comments[id] || []).map((c) => `<div class="cmt"><div>${quoteHtml(c)}</div><button type="button" data-act="cmtdrop" data-id="${c.id}" aria-label="Remove comment">${icon("x")}</button></div>`).join("");
+const paintComments = (id) => { if (cur() === id && $("#cmts")) $("#cmts").innerHTML = commentsHtml(id); };
+const bubble = $("#cmt"); let picked = null, pointerDown = false;
+function pick() {
+  const sel = getSelection(); if (!sel.rangeCount || sel.isCollapsed || route()[0] !== "stuk") return null;
+  const r = sel.getRangeAt(0), el = r.commonAncestorContainer, box = (el.nodeType === 1 ? el : el.parentElement)?.closest("[data-src]"), id = cur(), it = item(id);
+  const quote = sel.toString().trim(); if (!box || !it || it.round !== D.currentId || quote.length < 2) return null;
+  const around = (side) => { const x = document.createRange(); x.selectNodeContents(box); side === "before" ? x.setEnd(r.startContainer, r.startOffset) : x.setStart(r.endContainer, r.endOffset); const t = x.toString(); return side === "before" ? t.slice(-80) : t.slice(0, 80); };
+  const e1 = box.id === "edit" && ed ? ed.editor.state.selection : null;
+  return { id, source: box.dataset.src, quote: quote.slice(0, 3000), before: around("before"), after: around("after"), range: e1 && !e1.empty ? { from: e1.from, to: e1.to } : null, rect: r.getBoundingClientRect() };
+}
+function place(w, h) { const { rect: q } = picked, below = q.bottom + 8 + h < innerHeight; bubble.style.left = Math.max(10, Math.min(innerWidth - w - 10, q.left + q.width / 2 - w / 2)) + "px"; bubble.style.top = Math.max(10, below ? q.bottom + 8 : Math.max(10, q.top - h - 8)) + "px"; }
+const closeBubble = () => { bubble.hidden = true; bubble.innerHTML = ""; picked = null; };
+const writing = () => !bubble.hidden && !!$("textarea", bubble);
+function offer() {
+  if (writing() || pointerDown) return; picked = pick(); if (!picked) return closeBubble();
+  bubble.innerHTML = `<button type="button" class="btn primary" data-act="cmtopen">${icon("note")}Comment</button>`; bubble.hidden = false; place(bubble.offsetWidth, bubble.offsetHeight);
+}
+function saveComment() {
+  const text = $("textarea", bubble).value.trim(); if (!text) return $("textarea", bubble).focus();
+  const { id, range, rect, ...c } = picked, list = (comments[id] ||= []); if (list.length >= 20) return toast("Send these comments first.");
+  c.id = Math.random().toString(36).slice(2); c.text = text; list.push(c);
+  if (range && ed?.id === id) markComment(ed.editor, { add: { ...range, id: c.id } });
+  closeBubble(); getSelection().removeAllRanges(); paintComments(id); if (matchMedia("(min-width:1001px)").matches) $("[name=message]")?.focus();
+}
+let offerT; const offerSoon = () => { clearTimeout(offerT); offerT = setTimeout(offer, 180); };
+document.addEventListener("selectionchange", offerSoon);
+document.addEventListener("pointerdown", (ev) => { pointerDown = true; if (bubble.hidden || bubble.contains(ev.target)) return; if (writing() && $("textarea", bubble).value.trim()) return; closeBubble(); });
+for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { pointerDown = false; offerSoon(); });
+document.addEventListener("scroll", () => { if (!bubble.hidden && !writing()) closeBubble(); }, true);
+bubble.addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-act=cmtopen]")) ev.preventDefault(); }); // keep the selection
+bubble.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); closeBubble(); } if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && ev.target.tagName === "TEXTAREA") { ev.preventDefault(); saveComment(); } });
+
 const TABS = [["edit", "Text"], ["scan", "Assessment"], ["files", "Files"]];
 function vItem(id) {
   const it = item(id); if (!it) return `<div class="page"><p>This evidence doesn't exist (anymore). <a href="#/stukken">Go to the list</a></p></div>`;
   const b = D.busy["stuk:" + id], err = D.errors["stuk:" + id], old = it.round !== D.currentId, tab = view.tab;
   const opts = (sel, skip) => D.lef.skills.filter((s) => s.id !== skip).map((s) => `<option value="${s.id}" ${s.id === sel ? "selected" : ""}>${esc(s.name)}</option>`).join("");
   const body = it.proposal && !old && tab === "edit" ? `<div class="row between"><h2>Claude's proposal</h2><span class="row"><button class="btn" data-act="reject">Reject</button><button class="btn primary" data-act="accept">Accept</button></span></div><p class="muted small">Green is added, red is removed. Your current text is kept under versions.</p><div class="diff md">${diff(it.text, it.proposal.text, id)}</div>`
-    : tab === "edit" ? (old ? `<div class="md">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit"></div>`) : tab === "scan" ? scanBox(it, b, old) : filesBox(it, old);
+    : tab === "edit" ? (old ? `<div class="md" data-src="text">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit" data-src="text"></div>`) : tab === "scan" ? `<div class="stack" data-src="scan">${scanBox(it, b, old)}</div>` : filesBox(it, old);
   return `<div class="work"><section class="talk" data-drop="${old ? "" : "chat"}" aria-label="Chat with Claude"><div class="scroll" id="chat">
-    ${it.chat.map((m) => `${msgFiles(m, it, old)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}">${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
+    ${it.chat.map((m) => `${msgFiles(m, it, old)}${msgComments(m)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}" ${m.van === "ik" ? "" : `data-src="chat"`}>${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
     ${b ? `<p class="muted"><span class="spin"></span>${b.kind === "chat" ? "Claude is working on it…" : "Claude is assessing it…"}</p>` : ""}${err ? `<div class="note bad">${esc(err)}</div>` : ""}</div>
     ${old ? `<div class="composer stack" style="padding:16px"><p>This item belongs to <b>${esc(round(it.round)?.name)}</b> and is locked.</p><div class="row"><button class="btn primary" data-act="copy">Copy to ${esc(round().name)}</button><a class="btn link" href="#/archief">Back</a></div></div>`
-    : `<form data-form="chat" class="composer"><div id="chips">${chipsHtml(id)}</div><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="Ask Claude about this evidence">${esc(chatDraft[id])}</textarea><div class="row"><label class="attach" title="Add photos, PDFs or other files"><input type="file" multiple data-ch="chatfiles" aria-label="Add files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.md,.txt,.csv,.log,.json,.yml,.yaml,.py,.js,.ts,.tf,.sh,.sql,.java,.cs,.go,.css">${icon("clip")}</label>${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b || it.proposal ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
+    : `<form data-form="chat" class="composer"><div id="cmts">${commentsHtml(id)}</div><div id="chips">${chipsHtml(id)}</div><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="Ask Claude about this evidence">${esc(chatDraft[id])}</textarea><div class="row"><label class="attach" title="Add photos, PDFs or other files"><input type="file" multiple data-ch="chatfiles" aria-label="Add files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.md,.txt,.csv,.log,.json,.yml,.yaml,.py,.js,.ts,.tf,.sh,.sql,.java,.cs,.go,.css">${icon("clip")}</label>${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b || it.proposal ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
   <section class="doc" aria-label="Document"><div class="head"><div class="row" style="flex-wrap:nowrap"><input type="text" class="title-in" data-in="title" value="${esc(it.title)}" aria-label="Title" ${old ? "readonly" : ""}>${it.portflow ? `<a class="btn" href="${esc(it.portflow.url)}" target="_blank" rel="noopener">View in Portflow</a>` : ""}${!old && it.skill && (!it.portflow || it.uploadStale) ? `<button class="btn primary" data-act="upload" data-skill="${it.skill}" data-only="${id}">${it.portflow ? "Upload new version" : "To Portflow"}</button>` : ""}</div>
     <div class="row"><select data-ch="skill" aria-label="Skill" ${old ? "disabled" : ""}><option value="">Let Claude choose the skill</option>${opts(it.skill)}</select><select data-ch="sideSkill" aria-label="Second skill" ${old ? "disabled" : ""}><option value="">No second skill</option>${opts(it.sideSkill, it.skill)}</select>${old ? "" : `<span class="muted small" data-saved style="margin-left:auto">Saved</span>`}</div>
     <div class="tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div></div>
@@ -307,9 +344,10 @@ function scanBox(it, b, old) {
   ${it.improvements.length ? `<div class="stack"><h3>Improvements</h3><ol class="imp">${it.improvements.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>` : ""}
   ${it.criteria.length ? `<div class="stack"><h3>Criteria</h3><ul class="crit">${it.criteria.map((c) => `<li><span class="row between"><span class="mono">${esc(c.id)}</span>${pill(c.status, ST[c.status])}</span><span>${esc(txt[c.id])}</span><span class="muted small">${esc([c.waar, c.toelichting].filter(Boolean).join(". "))}</span></li>`).join("")}</ul></div>` : ""}`;
 }
-const filesBox = (it, old) => `<div class="stack" data-drop="${old ? "" : "files"}"><h3>What goes to Portflow</h3>
+const fileView = (it, f) => `<div class="row between"><h2>${esc(f.name)}</h2><span class="row"><a class="btn" href="/bijlage/${it.id}/${e(f.name)}" target="_blank">Open original</a><button class="btn" data-act="fileclose">Close</button></span></div>${IMG.test(f.name) ? `<img class="fimg" src="/bijlage/${it.id}/${e(f.name)}" alt="${esc(f.name)}">` : f.text === null ? spin("Reading the file…") : f.text?.trim() ? `<p class="muted small">This is the text of the file, without its layout. Select something to comment on it.</p><div class="ftext" data-src="file:${esc(f.name)}">${esc(f.text)}</div>` : `<p class="muted">${esc(f.error || "No text can be read from this file. Open the original to view it.")}</p>`}`;
+const filesBox = (it, old) => view.file?.id === it.id && it.files.some((f) => f.name === view.file.name) ? fileView(it, view.file) : `<div class="stack" data-drop="${old ? "" : "files"}"><h3>What goes to Portflow</h3>
   <label class="tick"><input type="checkbox" data-ch="makePdf" ${it.makePdf ? "checked" : ""} ${old ? "disabled" : ""}><span>The text as a PDF. <a href="/pdf/${it.id}" target="_blank">View PDF</a></span></label>${!old && !it.makePdf && it.files.length ? `<p class="muted small">Only the attachments are sent now. If you change the text, turn on the PDF and remove the old file.</p>` : ""}
-  <ul class="files">${it.files.map((f) => `<li><a href="/bijlage/${it.id}/${e(f.name)}" target="_blank">${esc(f.name)}</a>${old ? "" : `<span class="row">${/\.(png|jpe?g)$/i.test(f.name) ? `<button class="btn link small" data-act="embed" data-name="${esc(f.name)}">Put in text</button>` : ""}<button class="btn link small" data-act="unattach" data-name="${esc(f.name)}">Remove</button></span>`}</li>`).join("")}</ul>
+  <ul class="files">${it.files.map((f) => `<li><button type="button" class="fname" data-act="fileopen" data-name="${esc(f.name)}">${esc(f.name)}</button>${old ? "" : `<span class="row">${/\.(png|jpe?g)$/i.test(f.name) ? `<button class="btn link small" data-act="embed" data-name="${esc(f.name)}">Put in text</button>` : ""}<button class="btn link small" data-act="unattach" data-name="${esc(f.name)}">Remove</button></span>`}</li>`).join("")}</ul>
   ${old ? "" : `<div class="drop"><label class="btn">Add attachment<input type="file" multiple hidden data-ch="attach"></label><p class="muted small" style="margin-top:8px">Or drag screenshots, code and other files here.</p></div>`}</div>
   ${it.versions.length && !old ? `<details><summary>Earlier versions of the text (${it.versions.length})</summary><ul class="files" style="padding:0">${it.versions.map((v, i) => `<li><span>${esc(v.note)} <span class="muted">${fmt(v.at)}</span></span><button class="btn link small" data-act="restore" data-n="${i}">Restore</button></li>`).reverse().join("")}</ul></details>` : ""}${old ? "" : `<div><button class="btn link small" data-act="trash">Move to trash</button></div>`}`;
 
@@ -386,8 +424,20 @@ function watch() {
   }, 2000);
 }
 const start = async (path, body) => { await flush(); await api("POST", path, body || {}); view.chatNew = true; await refresh(); watch(); };
+// The extension can hand over a Portflow login in the address, after the #. Take it out of the address bar right away and ask before using it.
+let handover = null;
+function takeHandover() {
+  const m = location.hash.match(/^#\/connect\/([\w-]+)$/); if (!m) return; history.replaceState(null, "", location.pathname + "#/");
+  try { const { token, portfolioId, base } = JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))); handover = { token, portfolioId, base }; } catch { toast("This login link isn't valid."); }
+}
+async function askHandover() {
+  const h = handover; handover = null; if (!h) return; const { name } = await api("POST", "/portflow/overdracht", h), dlg = $("#dlg");
+  dlg.innerHTML = `<form class="stack" data-form="handover" style="gap:16px"><h2>Connect Portflow?</h2><p>Evydex will upload to the portfolio of <b>${esc(name)}</b>. Only continue if that's you.</p><div class="row between"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Connect</button></div></form>`;
+  dlg._handover = h; if (!dlg.open) dlg.showModal();
+}
 async function go() {
-  await flush().catch(() => {}); if ($("#dlg").open && !$("#dlg [data-form=upload] :disabled")) $("#dlg").close(); await refresh(); watch();
+  takeHandover();
+  await flush().catch(() => {}); if ($("#dlg").open && !$("#dlg [data-form=upload] :disabled")) $("#dlg").close(); await refresh(); watch(); if (handover) await askHandover().catch((x) => toast(x.message));
   const r = route()[0], here = location.hash; if (!D.currentId || !["instellingen", "ronde"].includes(r)) return;
   // Only check the connection where it's needed; never refresh a form while someone is filling it in.
   pf = null; dest = null; render();
@@ -435,6 +485,11 @@ const acts = {
   tab: async (t) => { await flush(); view.tab = t.dataset.v; render(); },
   accept: async () => { await flush(); await patchItem({ text: item(cur()).proposal.text, proposal: null, versionNote: "Before Claude's proposal" }); await refresh(); toast("Accepted"); },
   reject: async () => { await patchItem({ proposal: null }); await refresh(); },
+  cmtopen: () => { if (!picked) return; bubble.innerHTML = `<div class="cmtform"><q>${esc(picked.quote.slice(0, 140))}${picked.quote.length > 140 ? "…" : ""}</q><textarea aria-label="Your comment" placeholder="What should Claude do with this?"></textarea><div class="row between"><button type="button" class="btn link small" data-act="cmtcancel">Cancel</button><button type="button" class="btn primary small" data-act="cmtadd">Add comment</button></div></div>`; place(bubble.offsetWidth, bubble.offsetHeight); $("textarea", bubble).focus(); },
+  cmtcancel: closeBubble, cmtadd: saveComment,
+  cmtdrop: (t) => { const id = cur(); comments[id] = comments[id].filter((c) => c.id !== t.dataset.id); if (ed?.id === id) markComment(ed.editor, { remove: t.dataset.id }); paintComments(id); },
+  fileopen: async (t) => { const id = cur(), name = t.dataset.name; view.file = { id, name, text: null }; render(); if (IMG.test(name)) return; const r = await api("GET", `/items/${id}/bijlagen/${e(name)}/tekst`).catch((x) => ({ text: "", error: x.message })); if (view.file?.id === id && view.file.name === name) { view.file.text = r.text; view.file.error = r.error; render(); } },
+  fileclose: () => { view.file = null; render(); },
   chatdrop: async (t) => { const id = cur(), n = t.dataset.name; chatFiles[id] = chatFiles[id].filter((f) => f.name !== n); paintChips(id); await api("DELETE", `/items/${id}/chatbestanden/${e(n)}`); },
   chatuse: async (t) => { await flush(); await api("POST", `/items/${cur()}/chatbestanden/${e(t.dataset.name)}/bewijs`); await refresh(); toast("Added under Files. It now goes to Portflow too."); },
   useimp: () => { const el = $("[name=message]"); el.value = chatDraft[cur()] = "Help me work on these improvements. Ask me what you still need to know:\n" + item(cur()).improvements.map((x) => "- " + x).join("\n"); el.focus(); },
@@ -486,12 +541,13 @@ document.addEventListener("submit", (ev) => {
       catch (x) { b.disabled = false; if ($("#loginerr")) { $("#loginerr").textContent = x.message; $("#loginerr").hidden = false; f.password.select(); } }
       return;
     }
+    if (k === "handover") { const d = $("#dlg"), h = d._handover; d._handover = null; await api("POST", "/portflow/overdracht", { ...h, confirmed: true }); d.close(); toast("Portflow is connected"); pf = null; await go(); return; }
     if (k === "upload") return doUpload(f);
     if (k === "setup") return submitSetup(f);
     if (k === "round") { await flush(); await api("POST", "/rondes", readForm(f)); location.hash = "#/"; toast("Your new evaluation is ready"); return; }
     if (k === "past") { const v = { name: f.elements.name.value, date: f.elements.date.value }, id = f.dataset.id; await api(id ? "PATCH" : "POST", id ? "/rondes/" + id : "/rondes/eerder", v); $("#dlg").close(); await refresh(); return; }
     if (k === "editround") { await flush(); await api("PATCH", "/rondes/" + D.currentId, readForm(f)); await refresh(); toast("Evaluation saved"); return; }
-    if (k === "chat") { const id = cur(), message = f.message.value.trim(); const fs = chatFiles[id] || []; if (fs.some((x) => x.busy)) return toast("Wait until your files are uploaded."); if (!message && !fs.length) return; await flush(); await api("POST", `/items/${id}/chat`, { message, files: fs.map((x) => x.name) }); chatDraft[id] = ""; chatFiles[id] = []; view.chatNew = true; await refresh(); watch(); return; }
+    if (k === "chat") { const id = cur(), message = f.message.value.trim(); const fs = chatFiles[id] || []; if (fs.some((x) => x.busy)) return toast("Wait until your files are uploaded."); const cs = comments[id] || []; if (!message && !fs.length && !cs.length) return; await flush(); await api("POST", `/items/${id}/chat`, { message, files: fs.map((x) => x.name), comments: cs }); chatDraft[id] = ""; chatFiles[id] = []; comments[id] = []; if (ed?.id === id) markComment(ed.editor, { clear: true }); view.chatNew = true; await refresh(); watch(); return; }
     const b = $("details button", f); b.disabled = true; b.textContent = "Connecting…";
     try { pf = await api("POST", "/portflow", readLink(f)); if (pf.connected) await fetchDest(); await refresh(); toast(pf.connected ? "Portflow is connected" : "Not connected yet, see the message"); }
     catch (x) { pf = { connected: false, reason: x.message }; await refresh(); }
