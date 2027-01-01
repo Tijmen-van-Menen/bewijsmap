@@ -1,5 +1,6 @@
 # Public internet: Caddy gets an HTTPS certificate for the host name in PUBLIC_URL by itself.
-# Use: docker compose -f compose.yaml -f compose.internet.yaml up -d --build
+# Use: put this line in .env, then run docker compose as usual:
+#   COMPOSE_FILE=compose.yaml:compose.internet.yaml
 services:
   caddy:
     image: caddy:2-alpine

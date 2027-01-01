@@ -15,6 +15,7 @@ const { UserError } = S;
 const PORT = +process.env.PORT || 4317;
 // In Docker the app listens on all addresses inside the container; compose only publishes it on your computer's 127.0.0.1.
 const HOST = process.env.HOST || "127.0.0.1", IN_DOCKER = !!process.env.IN_DOCKER;
+const VERSION = JSON.parse(readFileSync(join(S.ROOT, "package.json"), "utf8")).version;
 const MAX_FILE = 200 * 1024 * 1024;
 
 /* ---------- Claude jobs: they keep running on the server, even if you close the page ---------- */
@@ -58,7 +59,7 @@ async function chat(id, message, names) {
 
 /* ---------- routes ---------- */
 const state = () => ({
-  hosted: A.hosted, settings: S.getSettings(), ...S.getRounds(), lef: S.LEF, drafts: S.listDrafts(), busy: Object.fromEntries(busy), errors: Object.fromEntries(errors),
+  version: VERSION, hosted: A.hosted, settings: S.getSettings(), ...S.getRounds(), lef: S.LEF, drafts: S.listDrafts(), busy: Object.fromEntries(busy), errors: Object.fromEntries(errors),
   items: S.listItems().map((it) => ({ ...it, versions: it.versions.map(({ text, ...v }) => ({ ...v, chars: text.length })), scannedText: undefined,
     scanStale: !!it.scannedAt && it.scannedText !== undefined && it.scannedText !== it.text, openSpots: F.openSpots(it).length, uploadStale: !!it.portflow && it.portflow.hash !== F.fingerprint(it) })),
 });

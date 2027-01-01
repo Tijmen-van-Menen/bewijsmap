@@ -1,6 +1,6 @@
 services:
   app:
-    build: .
+    image: ghcr.io/tijmen-van-menen/evydex:${EVYDEX_VERSION:-latest} # pin a version with EVYDEX_VERSION in .env
     init: true
     restart: unless-stopped
     environment: # leave both empty for local use; set them in .env to host the app (see README)

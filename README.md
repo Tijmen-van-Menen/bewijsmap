@@ -18,8 +18,10 @@ You need [Docker](https://docs.docker.com/get-docker/) and a paid claude.ai subs
 ```bash
 git clone https://github.com/Tijmen-van-Menen/evydex.git
 cd evydex
-docker compose up -d --build
+docker compose up -d
 ```
+
+This downloads the newest [release](https://github.com/Tijmen-van-Menen/evydex/releases), for regular (amd64) and ARM computers.
 
 Then log in to Claude once. You get a link to open in your browser and paste the code back:
 
@@ -33,11 +35,15 @@ In this mode the app is only reachable from your own computer. Your evidence is 
 
 On Linux the container runs as user 1000. If your own user id differs, make `data/` writable for it: `sudo chown -R 1000 data`.
 
-Update:
+### Updating
 
 ```bash
-git pull && docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
+
+This installs the newest release. To choose a version yourself, put it in `.env`, for example `EVYDEX_VERSION=0.2.0`, and run the same command; going back works the same way. Make a copy of `data/` first if you go back to an older version. The version you're running is shown under *Settings*.
+
+Sometimes a release also changes the compose files; the release notes say so. Then run `git pull` first.
 
 ## Local: start without Docker
 
@@ -71,7 +77,7 @@ The app refuses to start without a password or without HTTPS. Then choose one of
 Only your own Tailscale devices can reach the app; nothing is open to the internet. [Install Tailscale](https://tailscale.com/download) on the server and your devices, and turn on [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) for your tailnet.
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 sudo tailscale serve --bg 4317
 ```
 
@@ -81,8 +87,16 @@ sudo tailscale serve --bg 4317
 
 You need a domain name that points to the server, with ports 80 and 443 open. [Caddy](https://caddyserver.com) takes care of the HTTPS certificate.
 
+Add this line to `.env`:
+
+```
+COMPOSE_FILE=compose.yaml:compose.internet.yaml
+```
+
+Then start it:
+
 ```bash
-docker compose -f compose.yaml -f compose.internet.yaml up -d --build
+docker compose up -d
 ```
 
 Anyone can then reach the login page, so use a long, unique password and keep the server updated. If you don't need this, use Tailscale.
@@ -140,6 +154,16 @@ Hosted mode is enabled by `PUBLIC_URL` and `APP_PASSWORD`; see `lib/auth.js`.
 `npm test` runs the whole chain with a mock Canvas, Portflow and Claude. The text editor lives in `src/editor.js`; after changing it, build it with `npm run build`.
 
 Stored keys, folder names and API routes are partly Dutch (`ronde` = evaluation, `vragen` = questions). Renaming them would break existing data.
+
+To build the Docker image from your own copy: `docker compose -f compose.yaml -f compose.build.yaml up -d --build`.
+
+### Releasing
+
+```bash
+npm version minor && git push --follow-tags
+```
+
+Use `patch` for small fixes. The tag (such as `v0.2.0`) makes GitHub Actions run all tests, build and check the image for amd64 and ARM, publish it to `ghcr.io/tijmen-van-menen/evydex` and create a release. If a test fails, nothing is published.
 
 ## License
 

@@ -1,0 +1,79 @@
+# A version tag such as v0.2.0 runs all tests, then publishes the image to ghcr.io and creates a GitHub release.
+# Make a release with: npm version minor && git push --follow-tags
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+concurrency:
+  group: release
+env:
+  IMAGE: ghcr.io/tijmen-van-menen/evydex
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches package.json
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/test.yml
+
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          docker build -t "$IMAGE:build-${GITHUB_REF_NAME#v}-${{ matrix.arch }}" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            --label "org.opencontainers.image.description=Your evidence, written together." .
+      - name: Check the image that will be published
+        run: |
+          set -eux
+          docker run -d --name app -p 127.0.0.1:4317:4317 "$IMAGE:build-${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+          for i in $(seq 30); do curl -fsS localhost:4317/api/state > state.json && break; sleep 1; done
+          grep -q "\"version\":\"${GITHUB_REF_NAME#v}\"" state.json
+          docker exec app claude --version
+      - name: Push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:build-${GITHUB_REF_NAME#v}-${{ matrix.arch }}"
+
+  publish: # only when both builds passed: one version tag that works on amd64 and arm64
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Publish version and latest
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          V=${GITHUB_REF_NAME#v}
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$V" -t "$IMAGE:${V%.*}" -t "$IMAGE:latest" "$IMAGE:build-$V-amd64" "$IMAGE:build-$V-arm64"
+          docker buildx imagetools inspect "$IMAGE:$V"
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

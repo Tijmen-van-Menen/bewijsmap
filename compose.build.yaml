@@ -1,0 +1,6 @@
+# For development: build the image from this folder instead of downloading a release.
+# Use: docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  app:
+    image: evydex:local
+    build: .

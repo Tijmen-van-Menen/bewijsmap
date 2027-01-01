@@ -1,7 +1,9 @@
 name: Test
 on:
   push:
+    branches: ["**"] # tags are tested by release.yml
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -17,6 +19,8 @@ jobs:
         run: npm run build && git diff --exit-code public/editor.js
   docker:
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: compose.yaml:compose.build.yaml
     steps:
       - uses: actions/checkout@v5
       - name: Build and start
@@ -44,7 +48,7 @@ jobs:
         env:
           PUBLIC_URL: https://localhost
           APP_PASSWORD: only-for-this-test
-          COMPOSE_FILE: compose.yaml:compose.internet.yaml
+          COMPOSE_FILE: compose.yaml:compose.build.yaml:compose.internet.yaml
         run: |
           set -eux
           docker compose up -d --wait --wait-timeout 60
