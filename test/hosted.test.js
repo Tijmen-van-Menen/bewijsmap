@@ -29,7 +29,7 @@ test("refuses to start with an unsafe configuration", () => {
   for (const e of [{ PUBLIC_URL: PUB }, { PUBLIC_URL: PUB, APP_PASSWORD: "short" }, { PUBLIC_URL: "http://example.test", APP_PASSWORD: PW }, { PUBLIC_URL: PUB + "/path", APP_PASSWORD: PW }]) { const r = run(e); assert.equal(r.status, 1); assert.match(r.stderr, /PUBLIC_URL|APP_PASSWORD/); assert.ok(!r.stderr.includes(PW)); }
 });
 test("nothing is readable without logging in", async () => {
-  for (const p of ["/api/state", "/api/claude", "/api/portflow", "/pdf/abcdef", "/zip/rf", "/bijlage/abcdef/x.png", "/evydex-extension.zip"]) assert.equal((await call("GET", p)).status, 401, p);
+  for (const p of ["/api/state", "/api/claude", "/api/portflow", "/pdf/abcdef", "/zip/rf", "/bijlage/abcdef/x.png", "/chatbestand/abcdef/x.png", "/evydex-extension.zip"]) assert.equal((await call("GET", p)).status, 401, p);
   for (const p of ["/api/items", "/api/stop", "/api/logout", "/api/rondes"]) assert.equal((await call("POST", p, { body: {} })).status, 401, p);
   assert.equal((await call("GET", "/")).status, 200);
   assert.equal((await call("GET", "/", { host: "evil.example" })).status, 403);

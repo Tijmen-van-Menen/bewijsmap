@@ -8,6 +8,7 @@ import * as P from "./lib/prompts.js";
 import * as C from "./lib/claude.js";
 import * as F from "./lib/portflow.js";
 import * as A from "./lib/auth.js";
+import * as M from "./lib/media.js";
 import { toPdf } from "./lib/pdf.js";
 import { extract } from "./lib/extract.js";
 const { UserError } = S;
@@ -47,10 +48,11 @@ async function writeDoc(skill) {
   const it = S.createItem({ title: r.titel.slice(0, 200), text: r.document.trim(), skill, basis: P.answersText(d) });
   S.saveDraft(skill, { ...S.getDraft(skill), lastItem: it.id });
 }
-async function chat(id, message) {
+async function chat(id, message, names) {
   const it = S.getItem(id), at = () => new Date().toISOString();
-  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at() }] });
-  const r = await C.ask(P.chat(it, message)), cur = S.getItem(id), doc = r.document?.trim();
+  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}) }] });
+  const files = await M.loadChatFiles(id, names, it.chat);
+  const r = await C.ask({ ...P.chat(it, message, files), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
   S.patchItem(id, { chat: [...cur.chat, { van: "claude", tekst: r.antwoord, at: at() }], ...(doc && doc !== it.text.trim() ? { proposal: { text: doc, base: it.text } } : {}) });
 }
 
@@ -96,7 +98,12 @@ const routes = [
   ["PATCH", "/api/items/:id", ({ p, body }) => { const it = S.openItem(p.id), f = checkItem(body, it); if (f.text !== undefined && body.rev !== undefined) S.checkRev(it, f.text, body.rev); return S.patchItem(p.id, f); }],
   ["DELETE", "/api/items/:id", ({ p }) => { if (busy.has("stuk:" + p.id)) throw new UserError("Claude is still working on this.", 409); S.openItem(p.id); S.trashItem(p.id); return {}; }],
   ["POST", "/api/items/:id/beoordelen", ({ p }) => { if (!S.openItem(p.id).text.trim()) throw new UserError("There is no text to assess yet."); return job("stuk:" + p.id, "beoordelen", () => scan(p.id)); }],
-  ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); if (!m) throw new UserError("Type a message first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m)); }],
+  ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); const names = [...new Set((Array.isArray(body.files) ? body.files : []).map(S.safeName))];
+    if (names.length > M.MAX_CHAT_FILES) throw new UserError(`Send at most ${M.MAX_CHAT_FILES} files at a time.`); names.forEach((n) => S.chatFilePath(p.id, n));
+    if (!m && !names.length) throw new UserError("Type a message or add a file first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m, names)); }],
+  ["POST", "/api/items/:id/chatbestanden", async ({ p, raw, url }) => { S.openItem(p.id); const name = S.safeName(url.searchParams.get("name") || ""); await M.checkChatFile(name, raw); return S.addChatFile(p.id, name, raw); }],
+  ["DELETE", "/api/items/:id/chatbestanden/:name", ({ p }) => { S.openItem(p.id); S.removeChatFile(p.id, p.name); return {}; }],
+  ["POST", "/api/items/:id/chatbestanden/:name/bewijs", ({ p }) => { S.openItem(p.id); return S.addFile(p.id, p.name, readFileSync(S.chatFilePath(p.id, p.name))); }],
   ["GET", "/api/items/:id/versies/:n", ({ p }) => { const v = S.getItem(p.id).versions[+p.n]; if (!v) throw new UserError("Version not found", 404); return v; }],
   ["POST", "/api/items/:id/bijlagen", ({ p, raw, url }) => { S.openItem(p.id); if (!raw.length) throw new UserError("The file is empty."); return S.addFile(p.id, url.searchParams.get("name") || "", raw); }],
   ["DELETE", "/api/items/:id/bijlagen/:name", ({ p }) => { S.openItem(p.id); return S.removeFile(p.id, p.name); }],
@@ -161,8 +168,8 @@ const server = createServer(async (req, res) => {
       return zip("evydex-extension.zip", await F.extensionZip(origin));
     }
     if (req.method === "GET" && (m = path.match(/^\/zip\/([a-z]{2})$/))) { const s = S.mustSkill(m[1]), r = S.currentId(); return zip(`${s.name}.zip`, await F.skillZip(S.listItems().filter((i) => i.round === r && (i.skill === s.id || i.sideSkill === s.id)))); }
-    if (req.method === "GET" && (m = path.match(/^\/bijlage\/([^/]+)\/([^/]+)$/))) {
-      const name = decodeURIComponent(m[2]), file = S.filePath(m[1], name), ext = extname(name).toLowerCase(), t = ext === ".svg" ? null : TYPES[ext]; const inline = t && !/html|javascript|css/.test(t);
+    if (req.method === "GET" && (m = path.match(/^\/(bijlage|chatbestand)\/([^/]+)\/([^/]+)$/))) {
+      const name = decodeURIComponent(m[3]), file = (m[1] === "bijlage" ? S.filePath : S.chatFilePath)(m[2], name), ext = extname(name).toLowerCase(), t = ext === ".svg" ? null : TYPES[ext]; const inline = t && !/html|javascript|css/.test(t);
       res.writeHead(200, { "Content-Type": inline ? t : "application/octet-stream", "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name)}` });
       return createReadStream(file).pipe(res);
     }

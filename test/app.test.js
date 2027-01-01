@@ -87,6 +87,19 @@ test("Claude is not called without a subscription login", async () => {
   await ok("POST", `/items/${id}/beoordelen`); assert.match((await idle()).errors["stuk:" + id], /API costs/);
   rmSync(join(home, "api-login"));
 });
+test("files in the chat reach Claude, and only become evidence when asked", async () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"), up = (n, b) => call("POST", `/items/${id}/chatbestanden?name=${encodeURIComponent(n)}`, null, b);
+  assert.equal((await up("x.exe", Buffer.from("MZ"))).status, 400); assert.equal((await up("fake.png", Buffer.from("no image"))).status, 400); assert.equal((await up("empty.png", Buffer.alloc(0))).status, 400);
+  const img = (await up("../whiteboard.png", PNG)).v.name, pdf = (await up("f.pdf", Buffer.from("%PDF-1.4 x"))).v.name, txt = (await up("n.txt", Buffer.from("note from file"))).v.name, gone = (await up("whiteboard.png", PNG)).v.name;
+  assert.equal(img, "whiteboard.png"); assert.equal(gone, "whiteboard (2).png"); await ok("DELETE", `/items/${id}/chatbestanden/${encodeURIComponent(gone)}`);
+  assert.equal((await call("POST", `/items/${id}/chat`, { message: "x", files: [gone] })).status, 404); assert.equal((await call("POST", `/items/${id}/chat`, { message: " " })).status, 400);
+  const before = (await ok("GET", "/state")).items.find((i) => i.id === id);
+  await ok("POST", `/items/${id}/chat`, { files: [img, pdf, txt] }); let it = (await idle()).items.find((i) => i.id === id);
+  assert.equal(it.chat.at(-1).tekst, "Saw image:image/png,document:application/pdf text"); assert.equal(it.chat.at(-2).files.length, 3); assert.equal(it.files.length, before.files.length, "not an attachment by itself"); assert.equal(it.uploadStale, before.uploadStale);
+  await ok("POST", `/items/${id}/chat`, { message: "and that photo?" }); it = (await idle()).items.find((i) => i.id === id); assert.match(it.chat.at(-1).tekst, /image\/png/, "earlier files stay visible in a follow-up");
+  assert.equal((await call("DELETE", `/items/${id}/chatbestanden/${img}`)).status, 409); assert.equal((await fetch(`${url}/chatbestand/${id}/${img}`)).headers.get("content-type"), "image/png");
+  assert.ok((await ok("POST", `/items/${id}/chatbestanden/${img}/bewijs`)).files.some((f) => f.name === img)); await ok("DELETE", `/items/${id}/bijlagen/${img}`);
+});
 test("new evaluation: old evidence is kept and locked", async () => {
   const before = await ok("GET", "/state"), eerste = before.currentId;
   await ok("POST", "/rondes", { name: "Evaluation 2", collectionId: "11", targets: { rf: 3 } });

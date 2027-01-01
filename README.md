@@ -105,7 +105,7 @@ Changing `APP_PASSWORD` and restarting logs out every device.
 
 1. **Questions**: Claude asks questions based on the literal LEF criteria, your context and your other evidence. *Ask follow-ups* digs deeper.
 2. **Writing**: Claude writes a first draft from your answers. It is told not to invent facts; what's missing is marked as a gap, such as `[AANVULLEN: …]` or `[TO ADD: …]`.
-3. **Refining**: ask for changes in the chat next to the document. Every proposal is shown as a diff, and you decide whether it goes in.
+3. **Refining**: ask for changes in the chat next to the document. You can send photos, screenshots, PDFs, Word files and code along; *Use as evidence* turns one into an attachment. Every proposal is shown as a diff, and you decide whether it goes in.
 4. **Assessing**: Claude checks the evidence against the criteria for your target level. It's an aid; your teacher decides.
 5. **Uploading**: *To Portflow* uploads all evidence for a skill to your evaluation's collection, linked to goals. Later changes become a new version of the same evidence.
 
@@ -131,7 +131,7 @@ The login is stored in `~/.portflow-token` (or `~/.canvas-token`), readable only
 
 ## Your data
 
-Everything is stored as plain files in `data/`, outside git. Make your own backups. Deleted evidence moves to `data/prullenbak`. When you ask Claude something, the text of your evidence, your answers and your context are sent along; attachments and tokens are not.
+Everything is stored as plain files in `data/`, outside git. Make your own backups. Deleted evidence moves to `data/prullenbak`. When you ask Claude something, the text of your evidence, your answers, your context and the files you send in the chat are sent along; attachments under *Files* and your tokens are not.
 
 ## Development
 

@@ -8,8 +8,8 @@ const KIND = { product: "Product skills", sociaal: "Social skills", persoon: "Pe
 const PROOF = [["heb", "I have it"], ["ophalen", "I can get it"], ["geen", "I don't have it"]];
 const LVL = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
 const SCHOOLS = { hu: ["Hogeschool Utrecht", "https://canvas.hu.nl", ""], fontys: ["Fontys ICT", "https://fontysict.instructure.com", "/accounts/1/external_tools/23360?launch_type=global_navigation"], anders: ["Other school", "", ""] };
-let D = null, view = { tab: "edit" }, chatDraft = {}, pf = null, claude = null, dest = null, setup = null;
-const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
+let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, pf = null, claude = null, dest = null, setup = null;
+const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const e = encodeURIComponent;
 
@@ -260,6 +260,29 @@ document.addEventListener("click", (ev) => {
   if (!/^(https?:\/\/|mailto:)/i.test(v.trim())) return toast("A link starts with https://");
   if (ed.editor.state.selection.empty && !ed.editor.isActive("link")) c.insertContent({ type: "text", text: v.trim(), marks: [{ type: "link", attrs: { href: v.trim() } }] }).run(); else c.extendMarkRange("link").setLink({ href: v.trim() }).run();
 });
+/* Files in the chat: images are scaled down in the browser, so phone photos stay fast and within Claude's limits. */
+const IMG = /\.(png|jpe?g|webp|gif)$/i;
+async function shrink(f) {
+  if (!/^image\//.test(f.type) || f.type === "image/gif") return f;
+  const bmp = await createImageBitmap(f).catch(() => null); if (!bmp) return f;
+  const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height)); if (k === 1 && f.size < 3.5e6 && /png|jpeg|webp/.test(f.type)) return f;
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+  const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88)); return b ? new File([b], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
+}
+const chatUrl = (id, n) => `/chatbestand/${e(id)}/${e(n)}`;
+const chipsHtml = (id) => (chatFiles[id] || []).map((f) => `<span class="fchip">${f.busy ? `<span class="spin"></span>` : IMG.test(f.name) ? `<img src="${chatUrl(id, f.name)}" alt="">` : icon("doc")}<span>${esc(f.label)}</span>${f.busy ? "" : `<button type="button" data-act="chatdrop" data-name="${esc(f.name)}" aria-label="Remove ${esc(f.label)}">${icon("x")}</button>`}</span>`).join("");
+const paintChips = (id) => { if (cur() === id && $("#chips")) $("#chips").innerHTML = chipsHtml(id); };
+async function addChatFiles(id, files) {
+  const list = (chatFiles[id] ||= []);
+  for (const f of files) {
+    if (list.length >= 5) { toast("You can send 5 files at a time."); break; }
+    const entry = { label: f.name, busy: true }; list.push(entry); paintChips(id);
+    try { const g = await shrink(f), r = await api("POST", `/items/${id}/chatbestanden?name=` + e(g.name), null, g); entry.name = r.name; entry.label = r.name; entry.busy = false; }
+    catch (x) { list.splice(list.indexOf(entry), 1); if (!x.login) toast(x.message); }
+    paintChips(id);
+  }
+}
+const msgFiles = (m, it, old) => !m.files?.length ? "" : `<div class="mfiles">${m.files.map((f) => `<figure><a href="${chatUrl(it.id, f.name)}" target="_blank">${IMG.test(f.name) ? `<img src="${chatUrl(it.id, f.name)}" alt="${esc(f.name)}" loading="lazy">` : `<span class="fchip">${icon("doc")}<span>${esc(f.name)}</span></span>`}</a>${old ? "" : `<button class="btn link small" data-act="chatuse" data-name="${esc(f.name)}">Use as evidence</button>`}</figure>`).join("")}</div>`;
 const TABS = [["edit", "Text"], ["scan", "Assessment"], ["files", "Files"]];
 function vItem(id) {
   const it = item(id); if (!it) return `<div class="page"><p>This evidence doesn't exist (anymore). <a href="#/stukken">Go to the list</a></p></div>`;
@@ -267,11 +290,11 @@ function vItem(id) {
   const opts = (sel, skip) => D.lef.skills.filter((s) => s.id !== skip).map((s) => `<option value="${s.id}" ${s.id === sel ? "selected" : ""}>${esc(s.name)}</option>`).join("");
   const body = it.proposal && !old && tab === "edit" ? `<div class="row between"><h2>Claude's proposal</h2><span class="row"><button class="btn" data-act="reject">Reject</button><button class="btn primary" data-act="accept">Accept</button></span></div><p class="muted small">Green is added, red is removed. Your current text is kept under versions.</p><div class="diff md">${diff(it.text, it.proposal.text, id)}</div>`
     : tab === "edit" ? (old ? `<div class="md">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit"></div>`) : tab === "scan" ? scanBox(it, b, old) : filesBox(it, old);
-  return `<div class="work"><section class="talk" aria-label="Chat with Claude"><div class="scroll" id="chat">
-    ${it.chat.map((m) => `<div class="msg ${m.van === "ik" ? "ik" : "md"}">${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
+  return `<div class="work"><section class="talk" data-drop="${old ? "" : "chat"}" aria-label="Chat with Claude"><div class="scroll" id="chat">
+    ${it.chat.map((m) => `${msgFiles(m, it, old)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}">${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
     ${b ? `<p class="muted"><span class="spin"></span>${b.kind === "chat" ? "Claude is working on it…" : "Claude is assessing it…"}</p>` : ""}${err ? `<div class="note bad">${esc(err)}</div>` : ""}</div>
     ${old ? `<div class="composer stack" style="padding:16px"><p>This item belongs to <b>${esc(round(it.round)?.name)}</b> and is locked.</p><div class="row"><button class="btn primary" data-act="copy">Copy to ${esc(round().name)}</button><a class="btn link" href="#/archief">Back</a></div></div>`
-    : `<form data-form="chat" class="composer"><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="Ask Claude about this evidence">${esc(chatDraft[id])}</textarea><div class="row">${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b || it.proposal ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
+    : `<form data-form="chat" class="composer"><div id="chips">${chipsHtml(id)}</div><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="Ask Claude about this evidence">${esc(chatDraft[id])}</textarea><div class="row"><label class="attach" title="Add photos, PDFs or other files"><input type="file" multiple data-ch="chatfiles" aria-label="Add files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.md,.txt,.csv,.log,.json,.yml,.yaml,.py,.js,.ts,.tf,.sh,.sql,.java,.cs,.go,.css">${icon("clip")}</label>${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b || it.proposal ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
   <section class="doc" aria-label="Document"><div class="head"><div class="row" style="flex-wrap:nowrap"><input type="text" class="title-in" data-in="title" value="${esc(it.title)}" aria-label="Title" ${old ? "readonly" : ""}>${it.portflow ? `<a class="btn" href="${esc(it.portflow.url)}" target="_blank" rel="noopener">View in Portflow</a>` : ""}${!old && it.skill && (!it.portflow || it.uploadStale) ? `<button class="btn primary" data-act="upload" data-skill="${it.skill}" data-only="${id}">${it.portflow ? "Upload new version" : "To Portflow"}</button>` : ""}</div>
     <div class="row"><select data-ch="skill" aria-label="Skill" ${old ? "disabled" : ""}><option value="">Let Claude choose the skill</option>${opts(it.skill)}</select><select data-ch="sideSkill" aria-label="Second skill" ${old ? "disabled" : ""}><option value="">No second skill</option>${opts(it.sideSkill, it.skill)}</select>${old ? "" : `<span class="muted small" data-saved style="margin-left:auto">Saved</span>`}</div>
     <div class="tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div></div>
@@ -412,6 +435,8 @@ const acts = {
   tab: async (t) => { await flush(); view.tab = t.dataset.v; render(); },
   accept: async () => { await flush(); await patchItem({ text: item(cur()).proposal.text, proposal: null, versionNote: "Before Claude's proposal" }); await refresh(); toast("Accepted"); },
   reject: async () => { await patchItem({ proposal: null }); await refresh(); },
+  chatdrop: async (t) => { const id = cur(), n = t.dataset.name; chatFiles[id] = chatFiles[id].filter((f) => f.name !== n); paintChips(id); await api("DELETE", `/items/${id}/chatbestanden/${e(n)}`); },
+  chatuse: async (t) => { await flush(); await api("POST", `/items/${cur()}/chatbestanden/${e(t.dataset.name)}/bewijs`); await refresh(); toast("Added under Files. It now goes to Portflow too."); },
   useimp: () => { const el = $("[name=message]"); el.value = chatDraft[cur()] = "Help me work on these improvements. Ask me what you still need to know:\n" + item(cur()).improvements.map((x) => "- " + x).join("\n"); el.focus(); },
   trash: async () => { if (!confirm("Move this evidence to the trash? Nothing changes in Portflow.")) return; pending.clear(); await api("DELETE", "/items/" + cur()); location.hash = "#/stukken"; },
   unattach: async (t) => { if (!confirm(`Remove ${t.dataset.name} from the app?`)) return; await flush(); await api("DELETE", `/items/${cur()}/bijlagen/${e(t.dataset.name)}`); await refresh(); },
@@ -447,6 +472,7 @@ document.addEventListener("change", (ev) => {
     else if (k === "move") { await api("POST", `/items/${t.dataset.id}/verplaatsen`, { round: t.value }); await refresh(); toast(`Moved to ${round(t.value).name}`); }
     else if (k === "model") await setSettings({ model: t.value });
     else if (k === "import") await upload([...t.files], "new");
+    else if (k === "chatfiles") { const fs = [...t.files]; t.value = ""; await addChatFiles(cur(), fs); }
     else if (k === "attach") { await flush(); await upload([...t.files], cur()); }
     else { await flush(); await patchItem({ [k]: t.type === "checkbox" ? t.checked : t.value || null }); await refresh(); }
   })());
@@ -465,14 +491,18 @@ document.addEventListener("submit", (ev) => {
     if (k === "round") { await flush(); await api("POST", "/rondes", readForm(f)); location.hash = "#/"; toast("Your new evaluation is ready"); return; }
     if (k === "past") { const v = { name: f.elements.name.value, date: f.elements.date.value }, id = f.dataset.id; await api(id ? "PATCH" : "POST", id ? "/rondes/" + id : "/rondes/eerder", v); $("#dlg").close(); await refresh(); return; }
     if (k === "editround") { await flush(); await api("PATCH", "/rondes/" + D.currentId, readForm(f)); await refresh(); toast("Evaluation saved"); return; }
-    if (k === "chat") { const id = cur(), message = f.message.value.trim(); if (!message) return; await flush(); await api("POST", `/items/${id}/chat`, { message }); chatDraft[id] = ""; view.chatNew = true; await refresh(); watch(); return; }
+    if (k === "chat") { const id = cur(), message = f.message.value.trim(); const fs = chatFiles[id] || []; if (fs.some((x) => x.busy)) return toast("Wait until your files are uploaded."); if (!message && !fs.length) return; await flush(); await api("POST", `/items/${id}/chat`, { message, files: fs.map((x) => x.name) }); chatDraft[id] = ""; chatFiles[id] = []; view.chatNew = true; await refresh(); watch(); return; }
     const b = $("details button", f); b.disabled = true; b.textContent = "Connecting…";
     try { pf = await api("POST", "/portflow", readLink(f)); if (pf.connected) await fetchDest(); await refresh(); toast(pf.connected ? "Portflow is connected" : "Not connected yet, see the message"); }
     catch (x) { pf = { connected: false, reason: x.message }; await refresh(); }
   })());
 });
+document.addEventListener("paste", (ev) => { // screenshots straight from the clipboard
+  if (ev.target.name !== "message" || !ev.clipboardData?.files.length) return; ev.preventDefault(); const stamp = new Date().toTimeString().slice(0, 8).replaceAll(":", "-");
+  guard(addChatFiles(cur(), [...ev.clipboardData.files].map((f) => (f.name === "image.png" ? new File([f], `screenshot ${stamp}.png`, { type: f.type }) : f))));
+});
 for (const n of ["dragover", "dragleave", "drop"]) document.addEventListener(n, (ev) => {
-  const z = ev.target.closest?.("[data-drop=new],[data-drop=files]"); if (n !== "dragleave" && ev.dataTransfer?.types.includes("Files")) ev.preventDefault(); if (!z) return;
-  z.classList.toggle("over", n === "dragover"); if (n === "drop" && ev.dataTransfer.files.length) { const fs = [...ev.dataTransfer.files]; guard((async () => { await flush(); await upload(fs, z.dataset.drop === "new" ? "new" : cur()); })()); }
+  const z = ev.target.closest?.("[data-drop=new],[data-drop=files],[data-drop=chat]"); if (n !== "dragleave" && ev.dataTransfer?.types.includes("Files")) ev.preventDefault(); if (!z) return;
+  z.classList.toggle("over", n === "dragover"); if (n === "drop" && ev.dataTransfer.files.length) { const fs = [...ev.dataTransfer.files]; if (z.dataset.drop === "chat") return guard(addChatFiles(cur(), fs)); guard((async () => { await flush(); await upload(fs, z.dataset.drop === "new" ? "new" : cur()); })()); }
 });
 go().catch((x) => { if (x.login) return; $("#app").innerHTML = `<div class="setup"><div class="note bad">${esc(x.message)}</div></div>`; });
