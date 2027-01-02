@@ -9,8 +9,8 @@ const KIND = { product: "Product skills", sociaal: "Social skills", persoon: "Pe
 const PROOF = [["heb", "I have it"], ["ophalen", "I can get it"], ["geen", "I don't have it"]];
 const LVL = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
 const SCHOOLS = { hu: ["Hogeschool Utrecht", "https://canvas.hu.nl", ""], fontys: ["Fontys ICT", "https://fontysict.instructure.com", "/accounts/1/external_tools/23360?launch_type=global_navigation"], anders: ["Other school", "", ""] };
-let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, comments = {}, pf = null, claude = null, dest = null, setup = null;
-const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", note: "M5 4h14v12h-7l-4 4v-4H5z", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
+let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, chatRefs = {}, comments = {}, pf = null, claude = null, dest = null, setup = null;
+const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", note: "M5 4h14v12h-7l-4 4v-4H5z", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", at: "M15.5 12a3.5 3.5 0 11-7 0 3.5 3.5 0 017 0zM15.5 8.5V13a2.3 2.3 0 004.6 0v-1a8.1 8.1 0 10-3.2 6.5", bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const e = encodeURIComponent;
 
@@ -45,7 +45,7 @@ const fmt = (d) => new Date(d).toLocaleString("en-GB", { day: "numeric", month: 
 function md(text, id) {
   const m = new Marked({ renderer: {
     html: (t) => esc(t.text),
-    link(t) { const x = this.parser.parseInline(t.tokens); return /^(https?:|mailto:)/i.test(t.href) ? `<a href="${esc(t.href)}" target="_blank" rel="noopener noreferrer">${x}</a>` : x; },
+    link(t) { const x = this.parser.parseInline(t.tokens), ref = /^evidence:([\w-]+)$/.exec(t.href)?.[1]; if (ref) return item(ref) ? `<a class="ref" href="#/stuk/${ref}" title="${esc(item(ref).title)}">${x}</a>` : `${x} <span class="muted small">(no longer in Evydex)</span>`; return /^(https?:|mailto:)/i.test(t.href) ? `<a href="${esc(t.href)}" target="_blank" rel="noopener noreferrer">${x}</a>` : x; },
     image: (t) => { const n = /^bijlage:(.+)$/.exec(t.href)?.[1]; if (!n) return `<em>[image: ${esc(t.text)}]</em>`; let name = n; try { name = decodeURIComponent(n); } catch {} return `<img src="/bijlage/${e(id)}/${e(name)}" alt="${esc(t.text)}">`; },
   } });
   return m.parse(text || "").replace(/\[(AANVULLEN|BEWIJS OPHALEN|TO ADD|PROOF NEEDED)\b[^\]<]*\]/g, "<mark>$&</mark>");
@@ -237,7 +237,7 @@ function diff(a, b, id) {
 
 /* The editor survives page re-renders, so the cursor and undo history keep working. */
 let ed = null; // { id, editor, host, text }
-const TOOLS = [["h2", "Heading", (c) => c.toggleHeading({ level: 2 }), ["heading", { level: 2 }]], ["h3", "Subheading", (c) => c.toggleHeading({ level: 3 }), ["heading", { level: 3 }]], ["b", "<b>B</b>", (c) => c.toggleBold(), ["bold"], "Bold"], ["i", "<i>I</i>", (c) => c.toggleItalic(), ["italic"], "Italic"], ["ul", "List", (c) => c.toggleBulletList(), ["bulletList"]], ["ol", "Numbered", (c) => c.toggleOrderedList(), ["orderedList"]], ["q", "Quote", (c) => c.toggleBlockquote(), ["blockquote"]], ["link", "Link", null, ["link"]]];
+const TOOLS = [["h2", "Heading", (c) => c.toggleHeading({ level: 2 }), ["heading", { level: 2 }]], ["h3", "Subheading", (c) => c.toggleHeading({ level: 3 }), ["heading", { level: 3 }]], ["b", "<b>B</b>", (c) => c.toggleBold(), ["bold"], "Bold"], ["i", "<i>I</i>", (c) => c.toggleItalic(), ["italic"], "Italic"], ["ul", "List", (c) => c.toggleBulletList(), ["bulletList"]], ["ol", "Numbered", (c) => c.toggleOrderedList(), ["orderedList"]], ["q", "Quote", (c) => c.toggleBlockquote(), ["blockquote"]], ["link", "Link", null, ["link"]], ["ref", "Reference", null, ["link", { href: /^evidence:/ }], "Refer to other evidence"]];
 const toolbar = () => `<div class="tools" role="toolbar" aria-label="Formatting">${TOOLS.map(([k, t, , , l]) => `<button type="button" data-tool="${k}" ${l ? `aria-label="${l}" title="${l}"` : ""}>${t}</button>`).join("")}</div>`;
 const paintTools = (x) => { for (const [k, , , a] of TOOLS) $(`[data-tool=${k}]`)?.setAttribute("aria-pressed", x.isActive(...a)); };
 const attUrl = (id, src) => { const n = /^bijlage:(.+)$/.exec(src || "")?.[1]; if (!n) return ""; let v = n; try { v = decodeURIComponent(n); } catch {} return `/bijlage/${e(id)}/${e(v)}`; };
@@ -275,12 +275,29 @@ function docSwitch(it, shown) {
 document.addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-tool]")) ev.preventDefault(); }); // keep the cursor in the text
 document.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-tool]"); if (!t || !ed?.editor.isEditable) return; const c = ed.editor.chain().focus();
+  if (t.dataset.tool === "ref") return pickRef((i) => insertRef(i));
   if (t.dataset.tool !== "link") return TOOLS.find((x) => x[0] === t.dataset.tool)[2](c).run();
   const v = prompt("Link address (leave empty to remove the link)", ed.editor.getAttributes("link").href || "https://"); if (v === null) return;
   if (!v.trim() || v.trim() === "https://") return c.extendMarkRange("link").unsetLink().run();
-  if (!/^(https?:\/\/|mailto:)/i.test(v.trim())) return toast("A link starts with https://");
+  if (!/^(https?:\/\/|mailto:|evidence:)/i.test(v.trim())) return toast("A link starts with https://");
   if (ed.editor.state.selection.empty && !ed.editor.isActive("link")) c.insertContent({ type: "text", text: v.trim(), marks: [{ type: "link", attrs: { href: v.trim() } }] }).run(); else c.extendMarkRange("link").setLink({ href: v.trim() }).run();
 });
+/* References to other evidence: a link in the text, or a chip with a chat message. */
+let refDone = null;
+function pickRef(done, cancel) {
+  const me = cur(), its = D.items.filter((i) => i.id !== me), now = its.filter((i) => i.round === D.currentId), dlg = $("#dlg"); refDone = done;
+  const list = (name, xs) => xs.length ? `<div class="agroup" data-round><h3 class="muted">${esc(name)}</h3>${xs.map((i) => `<button type="button" class="nav" data-act="refpick" data-id="${i.id}" data-find="${esc((i.title + " " + [i.skill, i.sideSkill].filter(Boolean).map((s) => skill(s).name).join(" ")).toLowerCase())}">${icon("doc")}<span>${esc(i.title)}</span></button>`).join("")}</div>` : "";
+  dlg.innerHTML = `<div class="stack" style="gap:16px"><div class="row between"><h2>Refer to evidence</h2><button class="btn link" data-act="close">Close</button></div>${its.length ? `<input type="search" class="wide" data-in="find" placeholder="Search by title or skill" aria-label="Search" autofocus>${list(round().name, now)}${pastRounds().map((r) => list(r.name, its.filter((i) => i.round === r.id))).join("")}` : `<p class="muted">There is no other evidence yet.</p>`}</div>`;
+  dlg.addEventListener("close", () => { if (refDone === done) { refDone = null; cancel?.(); } }, { once: true }); dlg.showModal();
+}
+function insertRef(i) {
+  if (!ed || ed.id !== cur() || !ed.editor.isEditable) return; const c = ed.editor.chain().focus(), href = "evidence:" + i.id;
+  const { $from } = ed.editor.state.selection, gap = /\S$/.test($from.parent.textBetween(0, $from.parentOffset, undefined, " "));
+  if (ed.editor.isActive("link")) c.extendMarkRange("link").setLink({ href }).run(); else if (!ed.editor.state.selection.empty) c.setLink({ href }).run();
+  else c.insertContent([...(gap ? [{ type: "text", text: " " }] : []), { type: "text", text: i.title, marks: [{ type: "link", attrs: { href } }] }, { type: "text", text: " " }]).run();
+}
+function addRef(i) { const id = cur(), l = (chatRefs[id] ||= []); if (l.length >= 10) return toast("You can refer to 10 items at a time."); if (!l.some((x) => x.id === i.id)) l.push({ id: i.id, title: i.title }); paintChips(id); $("[name=message]")?.focus(); }
+document.addEventListener("click", (ev) => { const a = ev.target.closest('#edit a[href^="evidence:"]'); if (!a || !getSelection().isCollapsed) return; ev.preventDefault(); location.hash = "#/stuk/" + a.getAttribute("href").slice(9); });
 /* Files in the chat: images are scaled down in the browser, so phone photos stay fast and within Claude's limits. */
 const IMG = /\.(png|jpe?g|webp|gif)$/i;
 async function shrink(f) {
@@ -291,7 +308,7 @@ async function shrink(f) {
   const b = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88)); return b ? new File([b], f.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : f;
 }
 const chatUrl = (id, n) => `/chatbestand/${e(id)}/${e(n)}`;
-const chipsHtml = (id) => (chatFiles[id] || []).map((f) => `<span class="fchip">${f.busy ? `<span class="spin"></span>` : IMG.test(f.name) ? `<img src="${chatUrl(id, f.name)}" alt="">` : icon("doc")}<span>${esc(f.label)}</span>${f.busy ? "" : `<button type="button" data-act="chatdrop" data-name="${esc(f.name)}" aria-label="Remove ${esc(f.label)}">${icon("x")}</button>`}</span>`).join("");
+const chipsHtml = (id) => (chatRefs[id] || []).map((r) => `<span class="fchip">${icon("at")}<span>${esc(r.title)}</span><button type="button" data-act="refdrop" data-id="${r.id}" aria-label="Remove ${esc(r.title)}">${icon("x")}</button></span>`).join("") + (chatFiles[id] || []).map((f) => `<span class="fchip">${f.busy ? `<span class="spin"></span>` : IMG.test(f.name) ? `<img src="${chatUrl(id, f.name)}" alt="">` : icon("doc")}<span>${esc(f.label)}</span>${f.busy ? "" : `<button type="button" data-act="chatdrop" data-name="${esc(f.name)}" aria-label="Remove ${esc(f.label)}">${icon("x")}</button>`}</span>`).join("");
 const paintChips = (id) => { if (cur() === id && $("#chips")) $("#chips").innerHTML = chipsHtml(id); };
 async function addChatFiles(id, files) {
   const list = (chatFiles[id] ||= []);
@@ -303,6 +320,7 @@ async function addChatFiles(id, files) {
     paintChips(id);
   }
 }
+const msgRefs = (m) => !m.refs?.length ? "" : `<div class="mfiles">${m.refs.map((r) => `<a class="fchip" href="#/stuk/${r.id}">${icon("at")}<span>${esc(r.title)}</span></a>`).join("")}</div>`;
 const msgFiles = (m, it, old) => !m.files?.length ? "" : `<div class="mfiles">${m.files.map((f) => `<figure><a href="${chatUrl(it.id, f.name)}" target="_blank">${IMG.test(f.name) ? `<img src="${chatUrl(it.id, f.name)}" alt="${esc(f.name)}" loading="lazy">` : `<span class="fchip">${icon("doc")}<span>${esc(f.name)}</span></span>`}</a>${old ? "" : `<button class="btn link small" data-act="chatuse" data-name="${esc(f.name)}">Use as evidence</button>`}</figure>`).join("")}</div>`;
 /* Comments on selected text. They collect above the message box and go to Claude together. */
 const SRC = (s) => (s === "text" ? "" : s === "proposal" ? "Proposal" : s === "chat" ? "Claude's answer" : s === "scan" ? "Assessment" : s.startsWith("file:") ? s.slice(5) : "");
@@ -349,10 +367,10 @@ function vItem(id) {
   const body = (tab === "edit" ? docSwitch(it, shown) : "") + (shown ? pdfSlot(it, it.files.find((f) => f.name === shown)) : it.proposal && !old && tab === "edit" ? `<div class="row between"><h2>Claude's proposal</h2><span class="row"><button class="btn" data-act="reject" ${b ? "disabled" : ""}>Reject</button><button class="btn primary" data-act="accept" ${b ? "disabled" : ""}>Accept</button></span></div><p class="muted small">Green is added, red is removed. Your current text is kept under versions. Not quite right? Ask Claude to adjust it in the chat.</p><div class="diff md" data-src="proposal">${diff(it.text, it.proposal.text, id)}</div>`
     : tab === "edit" ? (old ? `<div class="md" data-src="text">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit" data-src="text"></div>`) : tab === "scan" ? `<div class="stack" data-src="scan">${scanBox(it, b, old)}</div>` : filesBox(it, old));
   return `<div class="work"><section class="talk" data-drop="${old ? "" : "chat"}" aria-label="Chat with Claude"><div class="scroll" id="chat">
-    ${it.chat.map((m) => `${msgFiles(m, it, old)}${msgComments(m)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}" ${m.van === "ik" ? "" : `data-src="chat"`}>${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
+    ${it.chat.map((m) => `${msgRefs(m)}${msgFiles(m, it, old)}${msgComments(m)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}" ${m.van === "ik" ? "" : `data-src="chat"`}>${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude can read your other evidence too, for example to check for contradictions, but only changes this one. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
     ${b ? `<p class="muted"><span class="spin"></span>${b.kind === "chat" ? "Claude is working on it…" : "Claude is assessing it…"}</p>` : ""}${err ? `<div class="note bad">${esc(err)}</div>` : ""}</div>
     ${old ? `<div class="composer stack" style="padding:16px"><p>This item belongs to <b>${esc(round(it.round)?.name)}</b> and is locked.</p><div class="row"><button class="btn primary" data-act="copy">Copy to ${esc(round().name)}</button><a class="btn link" href="#/archief">Back</a></div></div>`
-    : `<form data-form="chat" class="composer"><div id="cmts">${commentsHtml(id)}</div><div id="chips">${chipsHtml(id)}</div><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="${it.proposal ? "Ask Claude to adjust the proposal" : "Ask Claude about this evidence"}">${esc(chatDraft[id])}</textarea><div class="row"><label class="attach" title="Add photos, PDFs or other files"><input type="file" multiple data-ch="chatfiles" aria-label="Add files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.md,.txt,.csv,.log,.json,.yml,.yaml,.py,.js,.ts,.tf,.sh,.sql,.java,.cs,.go,.css">${icon("clip")}</label>${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
+    : `<form data-form="chat" class="composer"><div id="cmts">${commentsHtml(id)}</div><div id="chips">${chipsHtml(id)}</div><textarea name="message" data-in="chat" aria-label="Message to Claude" placeholder="${it.proposal ? "Ask Claude to adjust the proposal" : "Ask Claude about this evidence"}">${esc(chatDraft[id])}</textarea><div class="row"><label class="attach" title="Add photos, PDFs or other files"><input type="file" multiple data-ch="chatfiles" aria-label="Add files" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.docx,.md,.txt,.csv,.log,.json,.yml,.yaml,.py,.js,.ts,.tf,.sh,.sql,.java,.cs,.go,.css">${icon("clip")}</label><button type="button" class="attach" data-act="refadd" title="Refer to other evidence (or type @)" aria-label="Refer to other evidence">${icon("at")}</button>${it.improvements.length ? `<button type="button" class="btn link small" data-act="useimp">Discuss improvements</button>` : ""}<button class="send" aria-label="Send" ${b ? "disabled" : ""}>${icon("up")}</button></div></form>`}</section>
   <section class="doc" aria-label="Document"><div class="head"><div class="row" style="flex-wrap:nowrap"><input type="text" class="title-in" data-in="title" value="${esc(it.title)}" aria-label="Title" ${old ? "readonly" : ""}>${it.portflow ? `<a class="btn" href="${esc(it.portflow.url)}" target="_blank" rel="noopener">View in Portflow</a>` : ""}${!old && it.skill && (!it.portflow || it.uploadStale) ? `<button class="btn primary" data-act="upload" data-skill="${it.skill}" data-only="${id}">${it.portflow ? "Upload new version" : "To Portflow"}</button>` : ""}</div>
     <div class="row"><select data-ch="skill" aria-label="Skill" ${old ? "disabled" : ""}><option value="">Let Claude choose the skill</option>${opts(it.skill)}</select><select data-ch="sideSkill" aria-label="Second skill" ${old ? "disabled" : ""}><option value="">No second skill</option>${opts(it.sideSkill, it.skill)}</select>${old ? "" : `<span class="muted small" data-saved style="margin-left:auto">Saved</span>`}</div>
     <div class="tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div></div>
@@ -513,6 +531,8 @@ const acts = {
   fileopen: async (t) => { const id = cur(), name = t.dataset.name; view.file = { id, name, text: null }; render(); if (IMG.test(name) || PDF.test(name)) return; const r = await api("GET", `/items/${id}/bijlagen/${e(name)}/tekst`).catch((x) => ({ text: "", error: x.message })); if (view.file?.id === id && view.file.name === name) { view.file.text = r.text; view.file.error = r.error; render(); } },
   fileclose: () => { view.file = null; render(); },
   chatdrop: async (t) => { const id = cur(), n = t.dataset.name; chatFiles[id] = chatFiles[id].filter((f) => f.name !== n); paintChips(id); await api("DELETE", `/items/${id}/chatbestanden/${e(n)}`); },
+  refpick: (t) => { const done = refDone; refDone = null; $("#dlg").close(); done?.(item(t.dataset.id)); },
+  refadd: () => pickRef(addRef), refdrop: (t) => { const id = cur(); chatRefs[id] = chatRefs[id].filter((r) => r.id !== t.dataset.id); paintChips(id); },
   chatuse: async (t) => { await flush(); await api("POST", `/items/${cur()}/chatbestanden/${e(t.dataset.name)}/bewijs`); await refresh(); toast("Added under Files. It now goes to Portflow too."); },
   useimp: () => { const el = $("[name=message]"); el.value = chatDraft[cur()] = "Help me work on these improvements. Ask me what you still need to know:\n" + item(cur()).improvements.map((x) => "- " + x).join("\n"); el.focus(); },
   trash: async (t) => { const id = t.dataset.id || cur(); if (!confirm(`Move ‘${item(id).title}’ to the trash? Nothing changes in Portflow.`)) return; if (t.dataset.id) await flush(); else pending.clear(); await api("DELETE", "/items/" + id); if (t.dataset.id) await refresh(); else location.hash = "#/stukken"; toast("Moved to the trash"); },
@@ -526,6 +546,10 @@ const acts = {
 const guard = (p) => Promise.resolve(p).catch((x) => { if (!x.login) toast(x.message); });
 document.addEventListener("click", (ev) => { if ($("#side")?.classList.contains("open") && (!ev.target.closest("#side") || ev.target.closest("a")) && !ev.target.closest(".menu")) $("#side").classList.remove("open"); });
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("#side")?.classList.remove("open"); if (ev.key === "Enter" && ev.target.id === "collname") { ev.preventDefault(); $("[data-act=collmake]").click(); } if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && ev.target.name === "message") { ev.preventDefault(); if (!$(".send").disabled) ev.target.form.requestSubmit(); } });
+document.addEventListener("keydown", (ev) => { // @ at the start of a word in the chat
+  const t = ev.target; if (ev.key !== "@" || t.name !== "message" || ev.isComposing || /\S$/.test(t.value.slice(0, t.selectionStart))) return;
+  ev.preventDefault(); pickRef(addRef, () => { const m = $("[name=message]"); if (!m) return; m.focus(); m.setRangeText("@", m.selectionStart, m.selectionEnd, "end"); chatDraft[cur()] = m.value; });
+});
 document.addEventListener("click", (ev) => { const t = ev.target.closest("[data-act]"); if (t && !t.disabled) guard((async () => acts[t.dataset.act](t))()); });
 document.addEventListener("input", (ev) => {
   const t = ev.target, k = t.dataset.in; if (!k) return; const id = cur();
@@ -569,7 +593,7 @@ document.addEventListener("submit", (ev) => {
     if (k === "round") { await flush(); await api("POST", "/rondes", readForm(f)); location.hash = "#/"; toast("Your new evaluation is ready"); return; }
     if (k === "past") { const v = { name: f.elements.name.value, date: f.elements.date.value }, id = f.dataset.id; await api(id ? "PATCH" : "POST", id ? "/rondes/" + id : "/rondes/eerder", v); $("#dlg").close(); await refresh(); return; }
     if (k === "editround") { await flush(); await api("PATCH", "/rondes/" + D.currentId, readForm(f)); await refresh(); toast("Evaluation saved"); return; }
-    if (k === "chat") { const id = cur(), message = f.message.value.trim(); const fs = chatFiles[id] || []; if (fs.some((x) => x.busy)) return toast("Wait until your files are uploaded."); const cs = comments[id] || []; if (!message && !fs.length && !cs.length) return; await flush(); await api("POST", `/items/${id}/chat`, { message, files: fs.map((x) => x.name), comments: cs }); chatDraft[id] = ""; chatFiles[id] = []; comments[id] = []; if (ed?.id === id) markComment(ed.editor, { clear: true }); view.chatNew = true; await refresh(); watch(); return; }
+    if (k === "chat") { const id = cur(), message = f.message.value.trim(); const fs = chatFiles[id] || []; if (fs.some((x) => x.busy)) return toast("Wait until your files are uploaded."); const cs = comments[id] || []; const refs = chatRefs[id] || []; if (!message && !fs.length && !cs.length) return refs.length && toast("Type what Claude should do with this evidence.");  await flush(); await api("POST", `/items/${id}/chat`, { message, files: fs.map((x) => x.name), comments: cs, refs: refs.map((r) => r.id) }); chatRefs[id] = []; chatDraft[id] = ""; chatFiles[id] = []; comments[id] = []; if (ed?.id === id) markComment(ed.editor, { clear: true }); view.chatNew = true; await refresh(); watch(); return; }
     const b = $("details button", f); b.disabled = true; b.textContent = "Connecting…";
     try { pf = await api("POST", "/portflow", readLink(f)); if (pf.connected) await fetchDest(); await refresh(); toast(pf.connected ? "Portflow is connected" : "Not connected yet, see the message"); }
     catch (x) { pf = { connected: false, reason: x.message }; await refresh(); }

@@ -114,6 +114,19 @@ test("a pending proposal can be refined in the chat", async () => {
   it = await say("just a question"); assert.match(it.proposal.text, /Tweaked/, "an answer without a document keeps the proposal");
   it = await say("undo all"); assert.equal(it.proposal, null); await ok("DELETE", "/items/" + id); id = keep;
 });
+test("Claude reads the other evidence, but only changes the open item", async () => {
+  const mk = async (b) => { await ok("POST", "/items", b); return (await ok("GET", "/state")).items.find((i) => i.title === b.title); };
+  const b = await mk({ title: "Other B", text: "B text", skill: "rf" }), a = await mk({ title: "Own A", text: `See [Other B](evidence:${b.id}).`, skill: "rf" });
+  assert.equal((await call("POST", `/items/${a.id}/chat`, { message: "x", refs: ["00000000-none"] })).status, 404);
+  await ok("POST", `/items/${a.id}/chat`, { message: "read the others", refs: [b.id, a.id] }); const s = await idle(), now = s.items.find((i) => i.id === a.id), nb = s.items.find((i) => i.id === b.id);
+  assert.match(now.chat.at(-1).tekst, /^Other B=B text/); assert.match(now.chat.at(-1).tekst, / asked$/); assert.doesNotMatch(now.chat.at(-1).tekst, /Own A=/); assert.deepEqual(now.chat.at(-2).refs, [{ id: b.id, title: "Other B" }]);
+  assert.equal(now.proposal.text, "Only this one."); assert.deepEqual([nb.text, nb.proposal, nb.updatedAt], ["B text", undefined, b.updatedAt]);
+  // In the PDF a reference links to Portflow as soon as the other item is there; until then it is plain text.
+  const links = async () => { const { getDocumentProxy } = await import("unpdf"), d = await getDocumentProxy(new Uint8Array(await (await fetch(`${url}/pdf/${a.id}`)).arrayBuffer())); return (await (await d.getPage(1)).getAnnotations()).map((x) => x.url).filter((x, i, l) => l.indexOf(x) === i); };
+  const before = log.evidence.length; assert.deepEqual(await links(), []); await ok("POST", `/items/${a.id}/upload`, {}); await ok("POST", `/items/${b.id}/upload`, {});
+  const st = await ok("GET", "/state"); assert.deepEqual(await links(), [st.items.find((i) => i.id === b.id).portflow.url]); assert.equal(st.items.find((i) => i.id === a.id).uploadStale, true, "a new version gets the link"); assert.equal(st.items.find((i) => i.id === b.id).uploadStale, false);
+  log.evidence.length = before; for (const i of [a, b]) await ok("DELETE", "/items/" + i.id);
+});
 test("new evaluation: old evidence is kept and locked", async () => {
   const before = await ok("GET", "/state"), eerste = before.currentId;
   await ok("POST", "/rondes", { name: "Evaluation 2", collectionId: "11", targets: { rf: 3 } });

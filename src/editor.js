@@ -53,7 +53,7 @@ export function createEditor({ lang = "nl", element, markdown, editable, imageUr
   const Img = Image.extend({ renderHTML({ HTMLAttributes: a }) { return ["img", { alt: a.alt || "", title: a.title, src: imageUrl(a.src) }]; } });
   const editor = new Editor({
     element, editable, content: markdown, contentType: "markdown", injectCSS: false,
-    extensions: [StarterKit.configure({ link: { openOnClick: false }, underline: false, heading: { levels: [1, 2, 3, 4] } }), Img, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }), Markdown, OpenSpots, Comments, Placeholder.configure({ placeholder: "Write here yourself, or ask Claude to start" })],
+    extensions: [StarterKit.configure({ link: { openOnClick: false, protocols: ["evidence"] }, underline: false, heading: { levels: [1, 2, 3, 4] } }), Img, TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }), Markdown, OpenSpots, Comments, Placeholder.configure({ placeholder: "Write here yourself, or ask Claude to start" })],
     editorProps: { attributes: { class: "md", "aria-label": "Text", role: "textbox", "aria-multiline": "true", spellcheck: "true", lang } },
     onUpdate: ({ editor }) => onChange(tidy(editor.getMarkdown())),
     onTransaction: ({ editor }) => onState?.(editor),

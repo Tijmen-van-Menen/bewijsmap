@@ -11,6 +11,7 @@ import * as A from "./lib/auth.js";
 import * as M from "./lib/media.js";
 import { toPdf } from "./lib/pdf.js";
 import { extract } from "./lib/extract.js";
+import { related } from "./lib/related.js";
 const { UserError } = S;
 const PORT = +process.env.PORT || 4317;
 // In Docker the app listens on all addresses inside the container; compose only publishes it on your computer's 127.0.0.1.
@@ -51,11 +52,11 @@ async function writeDoc(skill) {
 }
 // A new document replaces a pending proposal; the same text as the evidence means the proposal is withdrawn.
 const proposalFrom = (doc, it) => (!doc ? {} : { proposal: doc === it.text.trim() ? null : { text: doc, base: it.text } });
-async function chat(id, message, names, comments) {
+async function chat(id, message, names, comments, refs) {
   const it = S.getItem(id), at = () => new Date().toISOString();
-  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}), ...(comments.length ? { comments } : {}) }] });
+  S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}), ...(comments.length ? { comments } : {}), ...(refs.length ? { refs } : {}) }] });
   const files = await M.loadChatFiles(id, names, it.chat);
-  const r = await C.ask({ ...P.chat(it, message, files, comments), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
+  const r = await C.ask({ ...P.chat(it, message, files, comments, await related(it, refs.map((r) => r.id))), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
   S.patchItem(id, { chat: [...cur.chat, { van: "claude", tekst: r.antwoord, at: at() }], ...proposalFrom(doc, cur) });
 }
 
@@ -104,7 +105,8 @@ const routes = [
   ["POST", "/api/items/:id/chat", ({ p, body }) => { S.openItem(p.id); const m = String(body.message || "").trim().slice(0, 20_000); const names = [...new Set((Array.isArray(body.files) ? body.files : []).map(S.safeName))];
     if (names.length > M.MAX_CHAT_FILES) throw new UserError(`Send at most ${M.MAX_CHAT_FILES} files at a time.`); names.forEach((n) => S.chatFilePath(p.id, n));
     const cut = (v, n) => String(v ?? "").slice(0, n), comments = (Array.isArray(body.comments) ? body.comments : []).slice(0, 20).map((c) => ({ source: cut(c?.source, 200), quote: cut(c?.quote, 3000), before: cut(c?.before, 100), after: cut(c?.after, 100), text: cut(c?.text, 4000).trim() })).filter((c) => c.quote.trim() && c.text);
-    if (!m && !names.length && !comments.length) throw new UserError("Type a message, add a comment or add a file first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m, names, comments)); }],
+    const refs = [...new Set((Array.isArray(body.refs) ? body.refs : []).map(String))].filter((r) => r !== p.id).slice(0, 10).map((r) => { const { id, title } = S.getItem(r); return { id, title }; });
+    if (!m && !names.length && !comments.length) throw new UserError("Type a message, add a comment or add a file first."); return job("stuk:" + p.id, "chat", () => chat(p.id, m, names, comments, refs)); }],
   ["GET", "/api/items/:id/bijlagen/:name/tekst", async ({ p }) => { const t = (await extract(p.name, readFileSync(S.filePath(p.id, p.name)))).text; return { text: t.slice(0, 300_000) }; }],
   ["POST", "/api/items/:id/chatbestanden", async ({ p, raw, url }) => { S.openItem(p.id); const name = S.safeName(url.searchParams.get("name") || ""); await M.checkChatFile(name, raw); return S.addChatFile(p.id, name, raw); }],
   ["DELETE", "/api/items/:id/chatbestanden/:name", ({ p }) => { S.openItem(p.id); S.removeChatFile(p.id, p.name); return {}; }],

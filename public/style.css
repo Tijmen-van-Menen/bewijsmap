@@ -83,3 +83,5 @@ q{quotes:none;border-left:3px solid var(--clay);padding-left:9px;color:var(--mut
 .textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}.textLayer .markedContent{display:contents}
 .textLayer>:not(.markedContent),.textLayer .markedContent span:not(.markedContent){--font-height:0;--scale-x:1;--rotate:0deg;font-size:calc(var(--text-scale-factor)*var(--font-height));transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv))}
 .textLayer ::selection{background:rgba(198,97,63,.35);color:transparent}.textLayer br::selection{background:transparent}
+#edit a[href^="evidence:"],a.ref{color:var(--clay-t);text-decoration-color:currentColor;cursor:pointer}dialog .nav span{min-width:0;overflow-wrap:anywhere}
+button.attach{border:0;background:none;padding:0}
