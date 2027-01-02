@@ -119,7 +119,7 @@ Changing `APP_PASSWORD` and restarting logs out every device.
 
 1. **Questions**: Claude asks questions based on the literal LEF criteria, your context and your other evidence. *Ask follow-ups* digs deeper.
 2. **Writing**: Claude writes a first draft from your answers. It is told not to invent facts; what's missing is marked as a gap, such as `[AANVULLEN: …]` or `[TO ADD: …]`.
-3. **Refining**: ask for changes in the chat next to the document. You can send photos, screenshots, PDFs, Word files and code along; *Use as evidence* turns one into an attachment. Select text in the document, an attachment, the assessment or an answer to comment on exactly that passage. Every proposal is shown as a diff, and you decide whether it goes in.
+3. **Refining**: ask for changes in the chat next to the document. You can send photos, screenshots, PDFs, Word files and code along; *Use as evidence* turns one into an attachment. Select text in the document, an attachment, the assessment or an answer to comment on exactly that passage. A PDF is shown as real pages; switch between the PDF and its text under *Text*. Every proposal is shown as a diff, and you decide whether it goes in.
 4. **Assessing**: Claude checks the evidence against the criteria for your target level. It's an aid; your teacher decides.
 5. **Uploading**: *To Portflow* uploads all evidence for a skill to your evaluation's collection, linked to goals. Later changes become a new version of the same evidence.
 
@@ -167,4 +167,4 @@ Use `patch` for small fixes. The tag (such as `v0.2.0`) makes GitHub Actions run
 
 ## License
 
-[MIT](LICENSE). The bundled portflow-mcp has its own [MIT license](vendor/portflow-mcp/LICENSE). The LEF criteria in `lib/lef.json` come from [lef.hu.nl](https://lef.hu.nl) and belong to their authors; they are not covered by this license.
+[MIT](LICENSE). The bundled portflow-mcp has its own [MIT license](vendor/portflow-mcp/LICENSE). PDFs are shown with [pdf.js](https://mozilla.github.io/pdf.js/) ([Apache 2.0](public/pdfjs/LICENSE); fonts and decoders have their own licenses in the same folder). The LEF criteria in `lib/lef.json` come from [lef.hu.nl](https://lef.hu.nl) and belong to their authors; they are not covered by this license.

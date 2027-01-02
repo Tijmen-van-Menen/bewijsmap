@@ -1,5 +1,6 @@
 import { Marked, lexer } from "/marked.js";
 import { createEditor, markComment } from "/editor.js";
+import { createPdfView } from "/viewer.js";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const RATING = { sterk: "Strong", oke: "Okay", zwak: "Weak", niet_bruikbaar: "Doesn't fit" };
@@ -9,7 +10,7 @@ const PROOF = [["heb", "I have it"], ["ophalen", "I can get it"], ["geen", "I do
 const LVL = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
 const SCHOOLS = { hu: ["Hogeschool Utrecht", "https://canvas.hu.nl", ""], fontys: ["Fontys ICT", "https://fontysict.instructure.com", "/accounts/1/external_tools/23360?launch_type=global_navigation"], anders: ["Other school", "", ""] };
 let D = null, view = { tab: "edit" }, chatDraft = {}, chatFiles = {}, comments = {}, pf = null, claude = null, dest = null, setup = null;
-const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", note: "M5 4h14v12h-7l-4 4v-4H5z", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
+const ICON = { plus: "M12 5v14M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6", box: "M3 5h18v4H3zM5 9v11h14V9M10 13h4", gear: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5", note: "M5 4h14v12h-7l-4 4v-4H5z", clip: "M20 11.5l-8 8a5 5 0 01-7-7l8.5-8.5a3.3 3.3 0 014.7 4.7L10 17a1.6 1.6 0 01-2.3-2.3l7.3-7.3", x: "M6 6l12 12M18 6L6 18", bin: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", up: "M12 19V5M6 11l6-6 6 6", menu: "M4 7h16M4 12h16M4 17h16" };
 const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[n]}"/></svg>`;
 const e = encodeURIComponent;
 
@@ -195,7 +196,7 @@ function card(s) {
 function vItems() {
   return `<div class="page"><div class="stack tight"><h1>Evidence</h1><p class="muted">${esc(round().name)}</p></div>
   <div class="drop" data-drop="new"><div class="row" style="justify-content:center"><span>Already have a document? Drag it here or</span><label class="btn">choose a file<input type="file" hidden multiple data-ch="import"></label></div><p class="muted small" style="margin-top:6px">PDF, Word, Markdown or code. The original goes to Portflow too.</p></div>
-  <div class="list">${nowItems().map(itemRow).join("") || `<p class="muted item">No evidence for this evaluation yet.</p>`}</div></div>`;
+  <div class="list">${nowItems().map((i) => `<div class="arow one">${itemRow(i)}<button class="btn link" data-act="trash" data-id="${i.id}" title="Move to trash" aria-label="Move ${esc(i.title)} to trash">${icon("bin")}</button></div>`).join("") || `<p class="muted item">No evidence for this evaluation yet.</p>`}</div></div>`;
 }
 
 /* ---------- questions ---------- */
@@ -250,6 +251,26 @@ function mountEditor(focused) {
   }
   slot.append(ed.host); if (ed.editor.isEditable !== editable) ed.editor.setEditable(editable, false); paintTools(ed.editor);
   if (focused && editable) ed.editor.commands.focus(null, { scrollIntoView: false });
+}
+/* PDF attachments are shown as pages. Like the editor, the viewer survives page re-renders. */
+const PDF = /\.pdf$/i;
+let pv = null;
+const pdfSlot = (it, f) => `<div id="pdf" data-src="file:${esc(f.name)}" data-url="/bijlage/${it.id}/${e(f.name)}?${e(f.addedAt || "")}"></div>`;
+function mountPdf() {
+  const slot = $("#pdf"); if (!slot) { if (route()[0] !== "stuk") { pv?.destroy(); pv = null; } return; }
+  if (pv?.url !== slot.dataset.url) { pv?.destroy(); pv = createPdfView(slot.dataset.url, `/pdfjs/${D.version}/`); }
+  slot.append(pv.host);
+}
+// What the Text tab shows: the name of a PDF, or "" for the text. A new proposal or changed text always comes first, unless you choose otherwise.
+function shownPdf(it) {
+  const pdfs = it.files.filter((f) => PDF.test(f.name)), pr = it.proposal?.text, c = view.doc;
+  if (c?.id === it.id && c.pr === pr && (!c.name || pdfs.some((f) => f.name === c.name))) return c.name;
+  return pdfs.length && !pr && (!it.text.trim() || (!it.makePdf && !it.oldFile)) ? pdfs[0].name : "";
+}
+function docSwitch(it, shown) {
+  const pdfs = it.files.filter((f) => PDF.test(f.name)); if (!pdfs.length) return "";
+  const b = (name, label) => `<button type="button" data-act="showdoc" data-name="${esc(name)}" aria-pressed="${shown === name}">${esc(label)}</button>`;
+  return `<div class="row between"><div class="seg" role="group" aria-label="Show">${pdfs.map((f) => b(f.name, pdfs.length > 1 ? f.name : "PDF")).join("")}${b("", it.proposal && it.round === D.currentId ? "Proposal" : "Text")}</div>${shown ? `<a class="btn" href="/bijlage/${it.id}/${e(shown)}" target="_blank">Open original</a>` : ""}</div>`;
 }
 document.addEventListener("mousedown", (ev) => { if (ev.target.closest("[data-tool]")) ev.preventDefault(); }); // keep the cursor in the text
 document.addEventListener("click", (ev) => {
@@ -323,10 +344,10 @@ bubble.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopP
 const TABS = [["edit", "Text"], ["scan", "Assessment"], ["files", "Files"]];
 function vItem(id) {
   const it = item(id); if (!it) return `<div class="page"><p>This evidence doesn't exist (anymore). <a href="#/stukken">Go to the list</a></p></div>`;
-  const b = D.busy["stuk:" + id], err = D.errors["stuk:" + id], old = it.round !== D.currentId, tab = view.tab;
+  const b = D.busy["stuk:" + id], err = D.errors["stuk:" + id], old = it.round !== D.currentId, tab = view.tab, shown = tab === "edit" ? shownPdf(it) : "";
   const opts = (sel, skip) => D.lef.skills.filter((s) => s.id !== skip).map((s) => `<option value="${s.id}" ${s.id === sel ? "selected" : ""}>${esc(s.name)}</option>`).join("");
-  const body = it.proposal && !old && tab === "edit" ? `<div class="row between"><h2>Claude's proposal</h2><span class="row"><button class="btn" data-act="reject" ${b ? "disabled" : ""}>Reject</button><button class="btn primary" data-act="accept" ${b ? "disabled" : ""}>Accept</button></span></div><p class="muted small">Green is added, red is removed. Your current text is kept under versions. Not quite right? Ask Claude to adjust it in the chat.</p><div class="diff md" data-src="proposal">${diff(it.text, it.proposal.text, id)}</div>`
-    : tab === "edit" ? (old ? `<div class="md" data-src="text">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit" data-src="text"></div>`) : tab === "scan" ? `<div class="stack" data-src="scan">${scanBox(it, b, old)}</div>` : filesBox(it, old);
+  const body = (tab === "edit" ? docSwitch(it, shown) : "") + (shown ? pdfSlot(it, it.files.find((f) => f.name === shown)) : it.proposal && !old && tab === "edit" ? `<div class="row between"><h2>Claude's proposal</h2><span class="row"><button class="btn" data-act="reject" ${b ? "disabled" : ""}>Reject</button><button class="btn primary" data-act="accept" ${b ? "disabled" : ""}>Accept</button></span></div><p class="muted small">Green is added, red is removed. Your current text is kept under versions. Not quite right? Ask Claude to adjust it in the chat.</p><div class="diff md" data-src="proposal">${diff(it.text, it.proposal.text, id)}</div>`
+    : tab === "edit" ? (old ? `<div class="md" data-src="text">${md(it.text, id) || `<p class="muted">No text yet.</p>`}</div>` : `${toolbar()}<div id="edit" data-src="text"></div>`) : tab === "scan" ? `<div class="stack" data-src="scan">${scanBox(it, b, old)}</div>` : filesBox(it, old));
   return `<div class="work"><section class="talk" data-drop="${old ? "" : "chat"}" aria-label="Chat with Claude"><div class="scroll" id="chat">
     ${it.chat.map((m) => `${msgFiles(m, it, old)}${msgComments(m)}${m.tekst ? `<div class="msg ${m.van === "ik" ? "ik" : "md"}" ${m.van === "ik" ? "" : `data-src="chat"`}>${m.van === "ik" ? esc(m.tekst) : md(m.tekst, id)}</div>` : ""}`).join("") || (old ? "" : `<div class="stack tight"><h2>Work on it together</h2><p class="muted">Ask for a change, add something, or ask what's missing. Claude makes a proposal and you decide whether it goes in.</p></div>`)}
     ${b ? `<p class="muted"><span class="spin"></span>${b.kind === "chat" ? "Claude is working on it…" : "Claude is assessing it…"}</p>` : ""}${err ? `<div class="note bad">${esc(err)}</div>` : ""}</div>
@@ -335,7 +356,7 @@ function vItem(id) {
   <section class="doc" aria-label="Document"><div class="head"><div class="row" style="flex-wrap:nowrap"><input type="text" class="title-in" data-in="title" value="${esc(it.title)}" aria-label="Title" ${old ? "readonly" : ""}>${it.portflow ? `<a class="btn" href="${esc(it.portflow.url)}" target="_blank" rel="noopener">View in Portflow</a>` : ""}${!old && it.skill && (!it.portflow || it.uploadStale) ? `<button class="btn primary" data-act="upload" data-skill="${it.skill}" data-only="${id}">${it.portflow ? "Upload new version" : "To Portflow"}</button>` : ""}</div>
     <div class="row"><select data-ch="skill" aria-label="Skill" ${old ? "disabled" : ""}><option value="">Let Claude choose the skill</option>${opts(it.skill)}</select><select data-ch="sideSkill" aria-label="Second skill" ${old ? "disabled" : ""}><option value="">No second skill</option>${opts(it.sideSkill, it.skill)}</select>${old ? "" : `<span class="muted small" data-saved style="margin-left:auto">Saved</span>`}</div>
     <div class="tabs" role="tablist">${TABS.map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${tab === k}">${t}</button>`).join("")}</div></div>
-    <div class="body" data-keep="doc-${tab}">${!old && usedIn(it) ? `<div class="note small">Already used in ‘${esc(usedIn(it).name)}’.</div>` : ""}${it.note ? `<div class="note warn">${esc(it.note)}</div>` : ""}${it.openSpots && !old ? `<div class="note warn small">${it.openSpots} ${it.openSpots === 1 ? "gap" : "gaps"} left. Fill them in yourself or tell Claude what should go there.</div>` : ""}${it.oldFile && !old ? `<div class="note warn small row between"><span>Your text has changed, but the old file still goes to Portflow.</span><button class="btn" data-act="usepdf">Send the new text as a PDF</button></div>` : ""}${body}</div></section></div>`;
+    <div class="body" data-keep="doc-${tab}-${esc(shown)}">${!old && usedIn(it) ? `<div class="note small">Already used in ‘${esc(usedIn(it).name)}’.</div>` : ""}${it.note ? `<div class="note warn">${esc(it.note)}</div>` : ""}${it.openSpots && !old ? `<div class="note warn small">${it.openSpots} ${it.openSpots === 1 ? "gap" : "gaps"} left. Fill them in yourself or tell Claude what should go there.</div>` : ""}${it.oldFile && !old ? `<div class="note warn small row between"><span>Your text has changed, but the old file still goes to Portflow.</span><button class="btn" data-act="usepdf">Send the new text as a PDF</button></div>` : ""}${body}</div></section></div>`;
 }
 function scanBox(it, b, old) {
   const txt = {}; for (const s of D.lef.skills) for (const [l, a] of Object.entries(s.levels)) a.forEach((t, i) => (txt[`${s.id}${l}.${i + 1}`] = t));
@@ -344,7 +365,7 @@ function scanBox(it, b, old) {
   ${it.improvements.length ? `<div class="stack"><h3>Improvements</h3><ol class="imp">${it.improvements.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></div>` : ""}
   ${it.criteria.length ? `<div class="stack"><h3>Criteria</h3><ul class="crit">${it.criteria.map((c) => `<li><span class="row between"><span class="mono">${esc(c.id)}</span>${pill(c.status, ST[c.status])}</span><span>${esc(txt[c.id])}</span><span class="muted small">${esc([c.waar, c.toelichting].filter(Boolean).join(". "))}</span></li>`).join("")}</ul></div>` : ""}`;
 }
-const fileView = (it, f) => `<div class="row between"><h2>${esc(f.name)}</h2><span class="row"><a class="btn" href="/bijlage/${it.id}/${e(f.name)}" target="_blank">Open original</a><button class="btn" data-act="fileclose">Close</button></span></div>${IMG.test(f.name) ? `<img class="fimg" src="/bijlage/${it.id}/${e(f.name)}" alt="${esc(f.name)}">` : f.text === null ? spin("Reading the file…") : f.text?.trim() ? `<p class="muted small">This is the text of the file, without its layout. Select something to comment on it.</p><div class="ftext" data-src="file:${esc(f.name)}">${esc(f.text)}</div>` : `<p class="muted">${esc(f.error || "No text can be read from this file. Open the original to view it.")}</p>`}`;
+const fileView = (it, f) => `<div class="row between"><h2>${esc(f.name)}</h2><span class="row"><a class="btn" href="/bijlage/${it.id}/${e(f.name)}" target="_blank">Open original</a><button class="btn" data-act="fileclose">Close</button></span></div>${IMG.test(f.name) ? `<img class="fimg" src="/bijlage/${it.id}/${e(f.name)}" alt="${esc(f.name)}">` : PDF.test(f.name) ? pdfSlot(it, it.files.find((x) => x.name === f.name)) : f.text === null ? spin("Reading the file…") : f.text?.trim() ? `<p class="muted small">This is the text of the file, without its layout. Select something to comment on it.</p><div class="ftext" data-src="file:${esc(f.name)}">${esc(f.text)}</div>` : `<p class="muted">${esc(f.error || "No text can be read from this file. Open the original to view it.")}</p>`}`;
 const filesBox = (it, old) => view.file?.id === it.id && it.files.some((f) => f.name === view.file.name) ? fileView(it, view.file) : `<div class="stack" data-drop="${old ? "" : "files"}"><h3>What goes to Portflow</h3>
   <label class="tick"><input type="checkbox" data-ch="makePdf" ${it.makePdf ? "checked" : ""} ${old ? "disabled" : ""}><span>The text as a PDF. <a href="/pdf/${it.id}" target="_blank">View PDF</a></span></label>${!old && !it.makePdf && it.files.length ? `<p class="muted small">Only the attachments are sent now. If you change the text, turn on the PDF and remove the old file.</p>` : ""}
   <ul class="files">${it.files.map((f) => `<li><button type="button" class="fname" data-act="fileopen" data-name="${esc(f.name)}">${esc(f.name)}</button>${old ? "" : `<span class="row">${/\.(png|jpe?g)$/i.test(f.name) ? `<button class="btn link small" data-act="embed" data-name="${esc(f.name)}">Put in text</button>` : ""}<button class="btn link small" data-act="unattach" data-name="${esc(f.name)}">Remove</button></span>`}</li>`).join("")}</ul>
@@ -408,7 +429,7 @@ function render() {
   if (!D.currentId) $("#app").innerHTML = vSetup();
   else $("#app").innerHTML = shell(r === "vragen" ? vQuestions(id) : r === "stuk" ? vItem(id) : r === "stukken" ? vItems() : r === "archief" ? vArchive() : r === "ronde" ? vRound() : r === "instellingen" ? vSettings() : vOverview(), r, id);
   if (!$("#dlg").open) stopWait(); wantSession();
-  mountEditor(same && inEd);
+  mountEditor(same && inEd); mountPdf();
   last = location.hash; for (const x of $$("[data-keep]")) if (keep[x.dataset.keep]) x.scrollTop = keep[x.dataset.keep];
   if ($("#chat")) $("#chat").scrollTop = same && chatTop != null && !view.chatNew ? chatTop : 1e9; view.chatNew = false;
   if (same && sel) { const root = sel[2] ? $(`[data-q="${sel[2]}"]`) : document, el = root && $$(`[data-in="${sel[0]}"]`, root).find((x) => x.name === sel[1]); if (el) { el.focus({ preventScroll: true }); try { el.setSelectionRange(sel[3], sel[4]); } catch {} el.scrollTop = sel[5]; } }
@@ -457,7 +478,7 @@ addEventListener("hashchange", () => go().catch((x) => toast(x.message)));
 const cur = () => route()[1];
 async function patchItem(b) { const id = cur(); Object.assign(item(id), b); if (b.text !== undefined) await saveText(id, b); else await api("PATCH", "/items/" + id, b); }
 async function setSettings(b) { Object.assign(D.settings, b); await api("PATCH", "/settings", b); }
-async function upload(files, to) { for (const f of files) { if (to === "new") { const it = await api("POST", "/items/bestand?name=" + e(f.name), null, f); if (files.length === 1) { location.hash = "#/stuk/" + it.id; return; } } else await api("POST", `/items/${to}/bijlagen?name=` + e(f.name), null, f); } await refresh(); }
+async function upload(files, to) { for (const f of files) { if (to === "new") { const it = await api("POST", "/items/bestand?name=" + e(f.name), null, f); if (files.length === 1) { view.tab = "edit"; location.hash = "#/stuk/" + it.id; return; } } else await api("POST", `/items/${to}/bijlagen?name=` + e(f.name), null, f); } await refresh(); }
 const acts = {
   ask: async (t) => { const d = D.drafts[t.dataset.skill]; if (t.dataset.reset && !confirm("Your questions and answers for this skill will be replaced. Continue?")) return; await start(`/vragen/${t.dataset.skill}/maken`, { followUp: !!t.dataset.follow && !!d }); },
   write: (t) => start(`/vragen/${t.dataset.skill}/schrijven`),
@@ -483,19 +504,20 @@ const acts = {
   pastadd: () => pastDialog(), pastedit: (t) => pastDialog(round(t.dataset.id)),
   pastdel: async (t) => { if (!confirm(`‘${round(t.dataset.id).name}’: remove it? There is no evidence in it.`)) return; await api("DELETE", "/rondes/" + t.dataset.id); await refresh(); },
   tab: async (t) => { await flush(); view.tab = t.dataset.v; render(); },
+  showdoc: async (t) => { await flush(); const it = item(cur()); view.doc = { id: it.id, name: t.dataset.name, pr: it.proposal?.text }; render(); },
   accept: async () => { await flush(); await patchItem({ text: item(cur()).proposal.text, proposal: null, versionNote: "Before Claude's proposal" }); await refresh(); toast("Accepted"); },
   reject: async () => { await patchItem({ proposal: null }); await refresh(); },
   cmtopen: () => { if (!picked) return; bubble.innerHTML = `<div class="cmtform"><q>${esc(picked.quote.slice(0, 140))}${picked.quote.length > 140 ? "…" : ""}</q><textarea aria-label="Your comment" placeholder="What should Claude do with this?"></textarea><div class="row between"><button type="button" class="btn link small" data-act="cmtcancel">Cancel</button><button type="button" class="btn primary small" data-act="cmtadd">Add comment</button></div></div>`; place(bubble.offsetWidth, bubble.offsetHeight); $("textarea", bubble).focus(); },
   cmtcancel: closeBubble, cmtadd: saveComment,
   cmtdrop: (t) => { const id = cur(); comments[id] = comments[id].filter((c) => c.id !== t.dataset.id); if (ed?.id === id) markComment(ed.editor, { remove: t.dataset.id }); paintComments(id); },
-  fileopen: async (t) => { const id = cur(), name = t.dataset.name; view.file = { id, name, text: null }; render(); if (IMG.test(name)) return; const r = await api("GET", `/items/${id}/bijlagen/${e(name)}/tekst`).catch((x) => ({ text: "", error: x.message })); if (view.file?.id === id && view.file.name === name) { view.file.text = r.text; view.file.error = r.error; render(); } },
+  fileopen: async (t) => { const id = cur(), name = t.dataset.name; view.file = { id, name, text: null }; render(); if (IMG.test(name) || PDF.test(name)) return; const r = await api("GET", `/items/${id}/bijlagen/${e(name)}/tekst`).catch((x) => ({ text: "", error: x.message })); if (view.file?.id === id && view.file.name === name) { view.file.text = r.text; view.file.error = r.error; render(); } },
   fileclose: () => { view.file = null; render(); },
   chatdrop: async (t) => { const id = cur(), n = t.dataset.name; chatFiles[id] = chatFiles[id].filter((f) => f.name !== n); paintChips(id); await api("DELETE", `/items/${id}/chatbestanden/${e(n)}`); },
   chatuse: async (t) => { await flush(); await api("POST", `/items/${cur()}/chatbestanden/${e(t.dataset.name)}/bewijs`); await refresh(); toast("Added under Files. It now goes to Portflow too."); },
   useimp: () => { const el = $("[name=message]"); el.value = chatDraft[cur()] = "Help me work on these improvements. Ask me what you still need to know:\n" + item(cur()).improvements.map((x) => "- " + x).join("\n"); el.focus(); },
-  trash: async () => { if (!confirm("Move this evidence to the trash? Nothing changes in Portflow.")) return; pending.clear(); await api("DELETE", "/items/" + cur()); location.hash = "#/stukken"; },
+  trash: async (t) => { const id = t.dataset.id || cur(); if (!confirm(`Move ‘${item(id).title}’ to the trash? Nothing changes in Portflow.`)) return; if (t.dataset.id) await flush(); else pending.clear(); await api("DELETE", "/items/" + id); if (t.dataset.id) await refresh(); else location.hash = "#/stukken"; toast("Moved to the trash"); },
   unattach: async (t) => { if (!confirm(`Remove ${t.dataset.name} from the app?`)) return; await flush(); await api("DELETE", `/items/${cur()}/bijlagen/${e(t.dataset.name)}`); await refresh(); },
-  embed: async (t) => { await flush(); const it = item(cur()); await patchItem({ text: it.text.trimEnd() + `\n\n![Describe what this shows](bijlage:${e(t.dataset.name).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})\n` }); view.tab = "edit"; await refresh(); toast("Image added at the end of your text. Drag it to the right place."); },
+  embed: async (t) => { await flush(); const it = item(cur()); await patchItem({ text: it.text.trimEnd() + `\n\n![Describe what this shows](bijlage:${e(t.dataset.name).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))})\n` }); view.tab = "edit"; view.doc = { id: it.id, name: "", pr: it.proposal?.text }; await refresh(); toast("Image added at the end of your text. Drag it to the right place."); },
   usepdf: async () => { await flush(); await patchItem({ makePdf: true }); view.tab = "files"; await refresh(); toast("The new text will be sent as a PDF. Remove the old file if you no longer need it."); },
   restore: async (t) => { await flush(); const v = await api("GET", `/items/${cur()}/versies/${t.dataset.n}`); await patchItem({ text: v.text, versionNote: "Before restoring" }); await refresh(); toast("Restored"); },
   logout: async () => { await flush(); await api("POST", "/logout"); location.reload(); },

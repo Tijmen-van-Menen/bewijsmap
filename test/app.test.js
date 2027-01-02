@@ -161,4 +161,9 @@ test("zip as a fallback", async () => {
   const zip = await JSZip.loadAsync(await (await fetch(url + "/zip/rf")).arrayBuffer()), names = Object.keys(zip.files);
   assert.ok(names.includes("Editable again/Editable again.pdf") && names.includes("Editable again/schérm.png"), names.join());
 });
+test("the PDF viewer is served from the app itself", async () => {
+  for (const f of ["pdf.min.mjs", "pdf.worker.min.mjs", "openjpeg_nowasm_fallback.js"]) { const r = await fetch(`${url}/pdfjs/1.0.0/${f}`); assert.equal(r.status, 200, f); assert.match(r.headers.get("content-type"), /javascript/); await r.arrayBuffer(); }
+  assert.match(await (await fetch(url + "/pdfjs/1.0.0/LiberationSans-Regular.ttf")).headers.get("content-type"), /octet-stream/);
+  for (const f of ["..%2f..%2fserver.js", ".hidden", "missing.js"]) assert.equal((await fetch(`${url}/pdfjs/1.0.0/${f}`)).status, 404, f);
+});
 test("deleting tokens", async () => { await ok("DELETE", "/portflow"); assert.equal(existsSync(join(home, ".canvas-token")), false); });

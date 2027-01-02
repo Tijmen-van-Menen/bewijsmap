@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "build": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=eof --outfile=public/editor.js"
+    "build": "esbuild src/editor.js --bundle --format=esm --minify --legal-comments=eof --outfile=public/editor.js",
+    "build:pdf": "cd node_modules/pdfjs-dist && cp LICENSE legacy/build/pdf.min.mjs legacy/build/pdf.worker.min.mjs wasm/*_nowasm_fallback.js wasm/LICENSE_*JBIG2 wasm/LICENSE_*OPENJPEG standard_fonts/* ../../public/pdfjs/"
   },
   "engines": {
     "node": ">=20.11"
@@ -31,6 +32,7 @@
     "@tiptap/markdown": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "pdfjs-dist": "^6.5.438"
   }
 }

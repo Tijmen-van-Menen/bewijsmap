@@ -143,9 +143,9 @@ async function readBody(req, max = MAX_FILE) {
   for await (const c of req) { n += c.length; if (n > max) throw new UserError("This file is too large (max. 200 MB).", 413); parts.push(c); }
   return Buffer.concat(parts);
 }
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf" };
-const STATIC = { "/": "public/index.html", "/app.js": "public/app.js", "/style.css": "public/style.css", "/editor.js": "public/editor.js", "/marked.js": "node_modules/marked/lib/marked.esm.js" };
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".pdf": "application/pdf" };
+const STATIC = { "/": "public/index.html", "/app.js": "public/app.js", "/style.css": "public/style.css", "/editor.js": "public/editor.js", "/viewer.js": "public/viewer.js", "/marked.js": "node_modules/marked/lib/marked.esm.js" };
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const server = createServer(async (req, res) => {
   const send = (code, v) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(v)); };
@@ -159,6 +159,9 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, origin), path = url.pathname;
     res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer");
     if (req.method === "GET" && STATIC[path]) { res.writeHead(200, { "Content-Type": TYPES[extname(STATIC[path])], "Cache-Control": "no-cache" }); return res.end(readFileSync(join(S.ROOT, STATIC[path]))); }
+    // pdf.js, the same for everyone. The app version is in the address, so browsers can keep it until the next update.
+    const lib = req.method === "GET" && path.match(/^\/pdfjs\/[\w.-]+\/(\w[\w.-]*)$/), libFile = lib && join(S.ROOT, "public/pdfjs", lib[1]);
+    if (libFile && existsSync(libFile)) { res.writeHead(200, { "Content-Type": TYPES[extname(libFile)] || "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable" }); return res.end(readFileSync(libFile)); }
     if (origin.startsWith("https:")) res.setHeader("Strict-Transport-Security", "max-age=31536000");
     if (A.hosted && req.method === "POST" && path === "/api/login") {
       let b = {}; try { b = JSON.parse(await readBody(req, 10_000)); } catch (e) { if (e instanceof UserError) throw e; }
