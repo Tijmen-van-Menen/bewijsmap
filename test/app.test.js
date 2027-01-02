@@ -106,6 +106,14 @@ test("comments on selected text go along with the message", async () => {
   assert.match(it.chat.at(-1).tekst, /comments/); assert.deepEqual(it.chat.at(-2).comments, [{ source: "text", quote: "Changed", before: "", after: "", text: "shorter" }]);
   await ok("POST", `/items/${id}/bijlagen?name=notes.txt`, null, Buffer.from("line in file")); assert.equal((await ok("GET", `/items/${id}/bijlagen/notes.txt/tekst`)).text, "line in file"); await ok("DELETE", `/items/${id}/bijlagen/notes.txt`);
 });
+test("a pending proposal can be refined in the chat", async () => {
+  const get = async () => (await idle()).items.find((i) => i.id === id), say = async (message) => { await ok("POST", `/items/${id}/chat`, { message }); return get(); }, text = "Own text.";
+  await ok("POST", "/items", { title: "P", text, skill: "rf" }); const p = (await idle()).items.find((i) => i.title === "P"), keep = id; id = p.id;
+  assert.equal((await say("change it")).proposal.text, "## Situation\n\nComplete story.");
+  let it = await say("a bit more"); assert.match(it.proposal.text, /Complete story\.\n\nTweaked\.$/); assert.equal(it.text, text, "the evidence itself stays untouched");
+  it = await say("just a question"); assert.match(it.proposal.text, /Tweaked/, "an answer without a document keeps the proposal");
+  it = await say("undo all"); assert.equal(it.proposal, null); await ok("DELETE", "/items/" + id); id = keep;
+});
 test("new evaluation: old evidence is kept and locked", async () => {
   const before = await ok("GET", "/state"), eerste = before.currentId;
   await ok("POST", "/rondes", { name: "Evaluation 2", collectionId: "11", targets: { rf: 3 } });

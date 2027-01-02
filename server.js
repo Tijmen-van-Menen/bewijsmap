@@ -49,12 +49,14 @@ async function writeDoc(skill) {
   const it = S.createItem({ title: r.titel.slice(0, 200), text: r.document.trim(), skill, basis: P.answersText(d) });
   S.saveDraft(skill, { ...S.getDraft(skill), lastItem: it.id });
 }
+// A new document replaces a pending proposal; the same text as the evidence means the proposal is withdrawn.
+const proposalFrom = (doc, it) => (!doc ? {} : { proposal: doc === it.text.trim() ? null : { text: doc, base: it.text } });
 async function chat(id, message, names, comments) {
   const it = S.getItem(id), at = () => new Date().toISOString();
   S.patchItem(id, { chat: [...it.chat, { van: "ik", tekst: message, at: at(), ...(names.length ? { files: names.map((name) => ({ name })) } : {}), ...(comments.length ? { comments } : {}) }] });
   const files = await M.loadChatFiles(id, names, it.chat);
   const r = await C.ask({ ...P.chat(it, message, files, comments), media: files.blocks }), cur = S.getItem(id), doc = r.document?.trim();
-  S.patchItem(id, { chat: [...cur.chat, { van: "claude", tekst: r.antwoord, at: at() }], ...(doc && doc !== it.text.trim() ? { proposal: { text: doc, base: it.text } } : {}) });
+  S.patchItem(id, { chat: [...cur.chat, { van: "claude", tekst: r.antwoord, at: at() }], ...proposalFrom(doc, cur) });
 }
 
 /* ---------- routes ---------- */
