@@ -1,6 +1,6 @@
 {
   "name": "evydex",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "license": "MIT",
   "description": "Local app to write LEF evidence with Claude and upload it to Portflow",
